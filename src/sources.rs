@@ -60,6 +60,61 @@ pub fn downloaded(dir: &Path, stem: &str) -> Option<PathBuf> {
     found.into_iter().next()
 }
 
+/// Sources are shared, and preparation and rendering run in separate lanes,
+/// so two jobs may want the same file at once: one downloads it, and nothing
+/// deletes it meanwhile.
+fn file_lock(dir: &Path, stem: &str) -> Arc<tokio::sync::Mutex<()>> {
+    static FILES: LazyLock<Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>> =
+        LazyLock::new(Default::default);
+    FILES
+        .lock()
+        .unwrap()
+        .entry(dir.join(stem))
+        .or_default()
+        .clone()
+}
+
+/// How long a source's media may sit unused: the agent prepares a source,
+/// then reads its transcript and inspects its frames before choosing clips.
+pub const IDLE: Duration = Duration::from_secs(12 * 3600);
+
+/// Delete a source's downloaded audio and video unless a queued or running
+/// job needs them. Every step that needs media downloads it again.
+pub async fn release(app: &App, source: &str) -> Result<()> {
+    if crate::jobs::sources_in_use(app).await?.contains(source) {
+        return Ok(());
+    }
+    let dir = app.source_dir(source);
+    for stem in ["audio", "video"] {
+        let _guard = file_lock(&dir, stem).lock_owned().await;
+        while let Some(media) = downloaded(&dir, stem) {
+            tokio::fs::remove_file(media).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Release every source nothing has touched for `IDLE`: a preparation the
+/// agent never chose from, or a render that failed and was not resumed.
+pub async fn sweep(app: &App) -> Result<()> {
+    let Ok(mut entries) = tokio::fs::read_dir(app.data.join("sources")).await else {
+        return Ok(());
+    };
+    while let Some(entry) = entries.next_entry().await? {
+        let idle = entry
+            .metadata()
+            .await?
+            .modified()?
+            .elapsed()
+            .is_ok_and(|age| age >= IDLE);
+        let source = entry.file_name().to_string_lossy().into_owned();
+        if idle && crate::app::is_video_id(&source) {
+            release(app, &source).await?;
+        }
+    }
+    Ok(())
+}
+
 async fn download(
     url: &str,
     dir: &Path,
@@ -67,17 +122,7 @@ async fn download(
     format: &str,
     log: &JobLog,
 ) -> Result<PathBuf> {
-    // Sources are shared, and preparation and rendering run in separate
-    // lanes, so two jobs may want the same file at once: one downloads it.
-    static DOWNLOADS: LazyLock<Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>> =
-        LazyLock::new(Default::default);
-    let lock = DOWNLOADS
-        .lock()
-        .unwrap()
-        .entry(dir.join(stem))
-        .or_default()
-        .clone();
-    let _guard = lock.lock().await;
+    let _guard = file_lock(dir, stem).lock_owned().await;
     if let Some(existing) = downloaded(dir, stem) {
         log.info(format!("Reusing downloaded {stem}"));
         return Ok(existing);

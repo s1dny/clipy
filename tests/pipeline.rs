@@ -249,12 +249,39 @@ fn agent_reads_full_source_and_submits_renderable_selections() {
         .map(|(i, s)| json!({"speaker": s, "text": format!("Discussion {i}."), "start": i * 160000, "end": (i + 1) * 160000}))
         .collect();
     seed_transcript(&root, "ccccccccccc", &json!(utterances));
+    // Media nothing has used for half a day is released when the server
+    // starts; media still being chosen from is kept.
+    let stale = root.path().join("sources/eeeeeeeeeee");
+    let fresh = root.path().join("sources/fffffffffff");
+    for dir in [&stale, &fresh] {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("audio.webm"), b"audio").unwrap();
+        std::fs::write(dir.join("video.mp4"), b"video").unwrap();
+    }
+    let day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(24 * 3600);
+    std::fs::File::open(&stale)
+        .unwrap()
+        .set_modified(day_ago)
+        .unwrap();
     let server = Server::start(&root, Some(&providers), &[]);
     let base = server.base.as_str();
     let source = root.path().join("sources/ccccccccccc");
+    let media = |dir: &Path| {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .map(|entries| {
+                entries
+                    .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    };
     runtime.block_on(async {
         let prepared = wait_job(base, "talks", &data(&call(base, "talks", "prepare_source", json!({"url": url})).await)).await;
         assert_eq!(prepared["status"], "succeeded", "{prepared}");
+        assert!(media(&stale).is_empty(), "{:?}", media(&stale));
+        assert_eq!(media(&fresh), ["audio.webm", "video.mp4"]);
         let mut sentences = Vec::new();
         let mut offset = Some(0);
         while let Some(at) = offset {
@@ -324,9 +351,13 @@ fn agent_reads_full_source_and_submits_renderable_selections() {
         let before = data(&call(base, "talks", "list_queue", json!({})).await);
         let beyond = data(&call(base, "talks", "process_source", json!({"url": url, "clips": [with(json!({"end_ms": 800000}))]})).await);
         assert_eq!(wait_job(base, "talks", &beyond).await["status"], "failed");
+        // A failed render keeps the source's media to resume from.
+        assert_eq!(media(&source), ["audio.wav", "video.mp4"]);
         let rendered = data(&call(base, "talks", "process_source", json!({"url": url, "clips": [selection.clone()]})).await);
         let rendered = wait_job(base, "talks", &rendered).await;
         assert_eq!(rendered["status"], "succeeded", "{rendered}");
+        // Every saved clip is rendered, so the source's media is gone.
+        assert!(media(&source).is_empty(), "{:?}", media(&source));
         let listed = data(&call(base, "talks", "list_queue", json!({})).await);
         assert_eq!(listed.as_array().unwrap().len(), before.as_array().unwrap().len() + 1);
         assert_eq!(listed[0]["title"], selection["title"]);
@@ -350,6 +381,8 @@ fn agent_reads_full_source_and_submits_renderable_selections() {
         let edit = data(&call(base, "talks", "edit_video", json!({"clip_id": "ccccccccccc:01", "source": attribution})).await);
         let edited = wait_job(base, "talks", &edit).await;
         assert_eq!(edited["status"], "succeeded", "{edited}");
+        // Re-rendering fetched the source again; it is released once more.
+        assert!(media(&source).is_empty(), "{:?}", media(&source));
         let report = data(&call(base, "talks", "get_edit_report", json!({"clip_id": "ccccccccccc:01"})).await);
         assert_eq!(report["report"]["duration_ms"], 480000);
         assert_eq!(report["report"]["source"]["name"], "Fixture revised");
@@ -361,12 +394,16 @@ fn agent_reads_full_source_and_submits_renderable_selections() {
         seed_transcript(&root, "ddddddddddd", &json!(sentences));
         let empty = "https://youtube.com/watch?v=ddddddddddd";
         let science_before = data(&call(base, "science", "list_queue", json!({})).await);
+        let nothing = root.path().join("sources/ddddddddddd");
+        blue_source(&nothing);
         for args in [json!({"url": empty, "speaker": "Robert Sapolsky", "clips": []}), json!({"url": empty, "speaker": "Robert Sapolsky"})] {
             let job = data(&call(base, "science", "process_source", args).await);
             assert_eq!(wait_job(base, "science", &job).await["status"], "succeeded");
         }
         assert_eq!(data(&call(base, "science", "list_queue", json!({})).await), science_before);
         assert!(!root.path().join("channels/science/clips").exists());
+        // Choosing nothing from a source releases its media too.
+        assert!(media(&nothing).is_empty(), "{:?}", media(&nothing));
     });
 }
 

@@ -3,6 +3,7 @@
 //! YouTube work are separate lanes, each one job at a time, so a source
 //! downloads while another renders and an upload never waits behind either.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
@@ -26,6 +27,51 @@ const LANES: [&[&str]; 3] = [
     &["process_source", "edit_video"],
     &["publish", "thumbnails", "repair"],
 ];
+
+/// Jobs that render from a source's media: once one succeeds, the media is
+/// released unless another job still needs it.
+const RENDERS: [&str; 3] = ["process_source", "edit_video", "repair"];
+
+/// The source video a job reads, from its arguments.
+fn job_source(c: &rusqlite::Connection, channel: &str, kind: &str, args: &Value) -> Option<String> {
+    let text = |key: &str| args[key].as_str();
+    match kind {
+        "prepare_source" | "process_source" => crate::app::video_id(text("url")?).ok(),
+        "edit_video" | "publish" => Some(text("clip_id")?.split(':').next()?.to_owned()),
+        "repair" => crate::queue::by_video(c, channel, text("video_id")?)
+            .ok()
+            .flatten()
+            .map(|clip| clip.source_id),
+        _ => None,
+    }
+}
+
+/// The sources that queued or running jobs read.
+pub async fn sources_in_use(app: &App) -> Result<BTreeSet<String>> {
+    app.db
+        .call(|c| {
+            let mut statement = c.prepare(
+                "SELECT channel, kind, args FROM jobs WHERE status IN ('queued', 'running')",
+            )?;
+            let jobs = statement
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(jobs
+                .iter()
+                .filter_map(|(channel, kind, args)| {
+                    let args = serde_json::from_str(args).unwrap_or(Value::Null);
+                    job_source(c, channel, kind, &args)
+                })
+                .collect())
+        })
+        .await
+}
 
 /// A job's log: the last lines are kept on the job for the agent to read.
 #[derive(Clone)]
@@ -113,6 +159,15 @@ impl Jobs {
         for lane in 0..LANES.len() {
             tokio::spawn(jobs.clone().work(lane));
         }
+        let app = jobs.app.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(error) = crate::sources::sweep(&app).await {
+                    tracing::warn!("Source sweep failed: {error:#}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
         Ok(jobs)
     }
 
@@ -247,6 +302,7 @@ impl Jobs {
             };
             // A job failure, even a panic, must not kill the worker.
             let app = self.app.clone();
+            let (job_channel, job_kind, job_args) = (channel.clone(), kind.clone(), args.clone());
             let outcome =
                 tokio::spawn(async move { run(&app, &channel, &kind, args, &log).await }).await;
             let (status, result, error) = match outcome {
@@ -268,6 +324,18 @@ impl Jobs {
                     Ok(())
                 })
                 .await;
+            if status == "succeeded" && RENDERS.contains(&job_kind.as_str()) {
+                let source = self
+                    .app
+                    .db
+                    .call(move |c| Ok(job_source(c, &job_channel, &job_kind, &job_args)))
+                    .await;
+                if let Ok(Some(source)) = source
+                    && let Err(error) = crate::sources::release(&self.app, &source).await
+                {
+                    tracing::warn!("Could not release source {source}: {error:#}");
+                }
+            }
         }
     }
 }

@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
-use clipy::{agent, app, jobs, pipeline, server, studio, youtube};
+use clipy::{agent, app, jobs, pipeline, server, sources, studio, youtube};
 
 #[derive(Parser)]
 #[command(name = "clipy", version, about)]
@@ -149,6 +149,7 @@ async fn run(cli: Cli) -> Result<bool> {
                 None => None,
             };
             pipeline::process(&app, &channel, &url, &speaker, selections, &log).await?;
+            sources::release(&app, &app::video_id(&url)?).await?;
         }
         Command::Agent { .. } | Command::Site { .. } => unreachable!(),
     }

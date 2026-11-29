@@ -220,14 +220,9 @@ pub async fn process(
         }
     }
     let missing_art = draw_thumbnails(app, channel, &source, clips.len(), log).await;
-    if failed.is_empty() && missing_art == 0 {
-        // Preserve source media on partial failure so resumption can finish it.
-        for stem in ["audio", "video"] {
-            if let Some(media) = downloaded(&app.source_dir(&source), stem) {
-                tokio::fs::remove_file(media).await?;
-            }
-        }
-    } else {
+    // A failure keeps the source's media for resuming: the job fails, so it is
+    // not released until it sits unused (sources::sweep).
+    if !failed.is_empty() || missing_art != 0 {
         bail!("Some exports or thumbnails failed; resume the saved selections.");
     }
     log.info(format!("Done: {} clips", clips.len()));
