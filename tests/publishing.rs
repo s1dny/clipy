@@ -211,6 +211,48 @@ fn scheduled_upload_survives_reset_and_lost_confirmation() {
 }
 
 #[test]
+fn a_publish_a_restart_cut_off_is_reconciled_not_uploaded_again() {
+    let setup = setup("pending");
+    let publish = |base: String| async move {
+        let job = call(
+            &base,
+            "talks",
+            "publish_clip",
+            json!({"clip_id": "aaaaaaaaaaa:01"}),
+        )
+        .await;
+        wait_job(&base, "talks", &data(&job)).await
+    };
+    let first = Server::start(&setup.root, Some(&setup.providers), &[]);
+    let job = setup.runtime.block_on(publish(first.base.clone()));
+    assert_eq!(job["status"], "succeeded", "{job}");
+    drop(first);
+    // As a server killed mid-upload leaves it: the video reached YouTube, the
+    // clip is still pending and its job still running.
+    setup
+        .root
+        .db()
+        .with(|c| {
+            c.execute(
+                "UPDATE clips SET status = 'pending', youtube_id = NULL, uploaded_at = NULL",
+                [],
+            )?;
+            c.execute(
+                "UPDATE jobs SET status = 'running', finished_at = NULL, result = NULL",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let second = Server::start(&setup.root, Some(&setup.providers), &[]);
+    let job = setup.runtime.block_on(publish(second.base.clone()));
+    assert_eq!(job["status"], "succeeded", "{job}\n{}", second.log());
+    let youtube = setup.youtube.lock().unwrap();
+    assert_eq!((youtube.sessions, youtube.videos.len()), (1, 1));
+    assert_eq!(row(&setup.root).youtube_id.as_deref(), Some("new-upload"));
+}
+
+#[test]
 fn publishing_refuses_a_pending_clip_below_the_video_format() {
     let setup = setup("pending");
     let mut old = plan();

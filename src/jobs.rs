@@ -144,6 +144,16 @@ impl Jobs {
                 ),
                 [],
             )?;
+            // A publish cut off mid-upload may have reached YouTube. Its clip is
+            // marked failed, so the next publish asks YouTube before uploading.
+            c.execute(
+                "UPDATE clips SET status = 'failed'
+                 WHERE status = 'pending' AND EXISTS (
+                   SELECT 1 FROM jobs j
+                   WHERE j.status = 'running' AND j.kind = 'publish' AND j.channel = clips.channel
+                     AND json_extract(j.args, '$.clip_id') = printf('%s:%02d', clips.source_id, clips.number))",
+                [],
+            )?;
             c.execute(
                 "UPDATE jobs SET status = 'failed', finished_at = ?1,
                      error = 'Server restarted mid-job; check YouTube before retrying.'
