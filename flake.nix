@@ -80,6 +80,10 @@
         default = clipy;
       };
 
+      # What nixbot builds on every push (ci.aza.network): what production runs, which the homelab
+      # pins once it has built.
+      checks.${system} = { inherit clipy; };
+
       nixosModules.default =
         { lib, pkgs, ... }:
         {
