@@ -54,6 +54,10 @@ fn noted_picture(result: Result<(Option<Value>, Vec<u8>)>) -> CallToolResult {
     }
 }
 
+/// A number default, for serde.
+fn n<const N: usize>() -> usize {
+    N
+}
 fn empty_query() -> Option<String> {
     Some(String::new())
 }
@@ -63,15 +67,6 @@ fn youtube_api() -> String {
 fn v3() -> String {
     "v3".into()
 }
-fn fifty() -> usize {
-    50
-}
-fn twenty() -> usize {
-    20
-}
-fn ten() -> usize {
-    10
-}
 fn transcript_page() -> usize {
     crate::pipeline::TRANSCRIPT_PAGE
 }
@@ -80,9 +75,6 @@ fn yes() -> bool {
 }
 fn pending() -> String {
     "pending".into()
-}
-fn six_thousand() -> usize {
-    6000
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -99,7 +91,7 @@ pub struct SpecArgs {
     query: Option<String>,
     #[serde(default)]
     offset: usize,
-    #[serde(default = "fifty")]
+    #[serde(default = "n::<50>")]
     limit: usize,
 }
 
@@ -141,7 +133,7 @@ pub struct StudioArgs {
 pub struct PageArgs {
     #[serde(default)]
     offset: usize,
-    #[serde(default = "twenty")]
+    #[serde(default = "n::<20>")]
     limit: usize,
 }
 
@@ -164,7 +156,7 @@ pub struct FindArgs {
     query: Option<String>,
     #[serde(default)]
     channel_url: Option<String>,
-    #[serde(default = "twenty")]
+    #[serde(default = "n::<20>")]
     limit: usize,
     #[serde(default = "yes")]
     newest_first: bool,
@@ -173,7 +165,7 @@ pub struct FindArgs {
 #[derive(Deserialize, JsonSchema)]
 pub struct InfoArgs {
     url: String,
-    #[serde(default = "six_thousand")]
+    #[serde(default = "n::<6000>")]
     transcript_chars: usize,
 }
 
@@ -230,14 +222,14 @@ pub struct ProcessArgs {
 
 #[derive(Deserialize, JsonSchema)]
 pub struct JobsArgs {
-    #[serde(default = "ten")]
+    #[serde(default = "n::<10>")]
     limit: usize,
 }
 
 #[derive(Deserialize, JsonSchema)]
 pub struct WaitArgs {
     job_id: String,
-    #[serde(default = "ten")]
+    #[serde(default = "n::<10>")]
     max_minutes: usize,
 }
 
@@ -1337,12 +1329,8 @@ impl ServerHandler for Channel {
 pub struct QueryArgs {
     /// One read-only SQLite statement.
     sql: String,
-    #[serde(default = "five_hundred")]
+    #[serde(default = "n::<500>")]
     limit: usize,
-}
-
-fn five_hundred() -> usize {
-    500
 }
 
 /// The observer's view of everything Clipy keeps, read-only.

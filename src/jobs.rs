@@ -91,16 +91,13 @@ impl JobLog {
         let Some((db, id)) = &self.job else { return };
         let line = format!("{} {message}", now().strftime("%H:%M:%S"));
         let id = id.clone();
+        // Appended and trimmed to the last LOG_LINES in one statement.
         let _ = db.with(|c| {
-            let log: String =
-                c.query_row("SELECT log FROM jobs WHERE id = ?1", [&id], |r| r.get(0))?;
-            let mut lines: Vec<String> = serde_json::from_str(&log).unwrap_or_default();
-            lines.push(line);
-            let excess = lines.len().saturating_sub(LOG_LINES);
-            lines.drain(..excess);
             c.execute(
-                "UPDATE jobs SET log = ?2 WHERE id = ?1",
-                params![id, serde_json::to_string(&lines)?],
+                "UPDATE jobs SET log = (SELECT json_group_array(value ORDER BY key) FROM (
+                   SELECT key, value FROM json_each(json_insert(log, '$[#]', ?2)) ORDER BY key DESC LIMIT ?3))
+                 WHERE id = ?1",
+                params![id, line, LOG_LINES as i64],
             )?;
             Ok(())
         });
