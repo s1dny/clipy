@@ -15,7 +15,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::app::{App, now, write_atomic};
+use crate::app::{App, now, stamp, write_atomic};
 use crate::cdp;
 use crate::youtube;
 
@@ -614,7 +614,7 @@ async fn collect(app: &App, channel: &str, client: &mut Client) -> Result<Value>
                 channel.to_owned(),
                 channel_id.clone(),
                 monetized,
-                now().to_string(),
+                stamp(),
                 start.to_string(),
                 end.to_string(),
                 approximate,
@@ -650,7 +650,7 @@ async fn collect(app: &App, channel: &str, client: &mut Client) -> Result<Value>
                 let row = (
                     channel.to_owned(),
                     video.clone(),
-                    now().to_string(),
+                    stamp(),
                     metrics.to_string(),
                     approximate,
                 );
@@ -710,7 +710,7 @@ pub async fn collect_all(app: &App, only: Option<&str>) -> Result<bool> {
         ok &= status["errors"].as_array().is_none_or(Vec::is_empty);
         let row = (
             channel,
-            now().to_string(),
+            stamp(),
             status["saved"].as_i64().unwrap_or(0),
             status["errors"].to_string(),
         );
@@ -788,7 +788,7 @@ pub async fn serve_requests(app: Arc<App>) -> Result<()> {
                 "UPDATE studio_requests SET status = 'unconfirmed', finished_at = ?1,
                     error = 'Studio worker restarted during request; inspect remote state before retrying'
                  WHERE status = 'running'",
-                [now().to_string()],
+                [stamp()],
             )?;
             Ok(())
         })
@@ -829,7 +829,7 @@ pub async fn serve_requests(app: Arc<App>) -> Result<()> {
                     .call(move |c| {
                         Ok(c.execute(
                             "UPDATE studio_requests SET status = 'running', started_at = ?2 WHERE id = ?1 AND status = 'queued'",
-                            params![id, now().to_string()],
+                            params![id, stamp()],
                         )? == 1)
                     })
                     .await?
@@ -852,11 +852,11 @@ async fn finish(app: &App, id: &str, outcome: Result<Value>) -> Result<()> {
             match outcome {
                 Ok(response) => c.execute(
                     "UPDATE studio_requests SET status = 'responded', response = ?2, finished_at = ?3 WHERE id = ?1",
-                    params![id, response, now().to_string()],
+                    params![id, response, stamp()],
                 )?,
                 Err(error) => c.execute(
                     "UPDATE studio_requests SET status = 'unconfirmed', error = ?2, finished_at = ?3 WHERE id = ?1",
-                    params![id, error, now().to_string()],
+                    params![id, error, stamp()],
                 )?,
             };
             Ok(())
@@ -940,7 +940,7 @@ pub async fn request(
             c.execute(
                 "INSERT INTO studio_requests (id, channel, channel_id, endpoint, payload, observation, status, submitted_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'queued', ?7)",
-                params![row.0, row.1, row.2, row.3, row.4, row.5, now().to_string()],
+                params![row.0, row.1, row.2, row.3, row.4, row.5, stamp()],
             )?;
             Ok(())
         })

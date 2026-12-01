@@ -165,6 +165,11 @@ pub fn now() -> jiff::Timestamp {
     jiff::Timestamp::now()
 }
 
+/// Now as stored: always six fractional digits, so stored times sort as text.
+pub fn stamp() -> String {
+    format!("{:.6}", now())
+}
+
 /// Parse an RFC 3339 timestamp; a time without an offset is UTC.
 pub fn parse_time(value: &str) -> Result<jiff::Timestamp> {
     if let Ok(timestamp) = value.parse::<jiff::Timestamp>() {

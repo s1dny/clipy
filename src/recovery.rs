@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::app::{App, now, parse_time, sydney};
+use crate::app::{App, now, parse_time, stamp};
 use crate::jobs::JobLog;
 use crate::queue::{self, Clip};
 use crate::youtube::{self, API, iso_duration_seconds};
@@ -63,17 +63,20 @@ fn check_safe(video: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Refuse a slot another upload already occupies on the same Sydney day.
+/// Refuse a slot another upload already occupies on the same day, in CLIPY_TIMEZONE.
 async fn check_slot(
     app: &App,
     channel: &str,
     target: jiff::Timestamp,
     excluded: &BTreeSet<String>,
 ) -> Result<()> {
-    let day = target.to_zoned(sydney()).date();
+    let day = |t: jiff::Timestamp| t.to_zoned(app.timezone.clone()).date();
     for video in youtube::channel_videos(app, channel, true).await?.iter() {
-        if !excluded.contains(&video.id) && youtube::sydney_day(&video.publish_time)? == day {
-            bail!("Another upload already occupies Sydney day {day}; choose an empty slot.");
+        if !excluded.contains(&video.id) && day(parse_time(&video.publish_time)?) == day(target) {
+            bail!(
+                "Another upload already occupies {}; choose an empty slot.",
+                day(target)
+            );
         }
     }
     Ok(())
@@ -166,7 +169,7 @@ pub async fn repair(
         clip.repair = Some(json!({
             "original_id": video_id,
             "publish_at": target.to_string(),
-            "started_at": now().to_string(),
+            "started_at": stamp(),
             "snippet": original["snippet"],
             "original_status": original["status"],
         }));
@@ -329,7 +332,7 @@ pub async fn repair(
         )
         .await?;
     }
-    state["completed_at"] = now().to_string().into();
+    state["completed_at"] = stamp().into();
     clip.repair = Some(state);
     queue::store(app, &clip).await?;
     let _ = tokio::fs::remove_file(clip.video_path(app)).await;

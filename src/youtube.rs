@@ -10,7 +10,7 @@ use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::app::{App, now, parse_time, write_atomic};
+use crate::app::{App, now, write_atomic};
 
 pub const API: &str = "https://youtube.googleapis.com/youtube/v3";
 const AUTH_URI: &str = "https://accounts.google.com/o/oauth2/auth";
@@ -339,13 +339,6 @@ pub fn iso_duration_seconds(value: &str) -> i64 {
             .unwrap_or(0)
     };
     ((part(1) * 24 + part(2)) * 60 + part(3)) * 60 + part(4)
-}
-
-/// When the item's publish time falls, in Sydney.
-pub fn sydney_day(publish_time: &str) -> Result<jiff::civil::Date> {
-    Ok(parse_time(publish_time)?
-        .to_zoned(crate::app::sydney())
-        .date())
 }
 
 /// Sign a channel in: print a consent link, wait for Google's redirect to a

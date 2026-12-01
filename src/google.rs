@@ -13,7 +13,7 @@ use reqwest::Method;
 use rusqlite::params;
 use serde_json::{Value, json};
 
-use crate::app::{App, now};
+use crate::app::{App, stamp};
 use crate::youtube;
 
 const DISCOVERY: &str = "https://www.googleapis.com/discovery/v1/apis";
@@ -338,7 +338,7 @@ pub async fn call(
             c.execute(
                 "INSERT INTO api_writes (id, channel, api, version, method, parameters, media_path, observation,
                     status, started_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'started', ?9)",
-                params![journal.0, journal.1, journal.2, journal.3, journal.4, journal.5, journal.6, journal.7, now().to_string()],
+                params![journal.0, journal.1, journal.2, journal.3, journal.4, journal.5, journal.6, journal.7, stamp()],
             )?;
             Ok(())
         })
@@ -359,11 +359,11 @@ pub async fn call(
             match finish.1 {
                 Ok(response) => c.execute(
                     "UPDATE api_writes SET status = 'succeeded', response = ?2, finished_at = ?3 WHERE id = ?1",
-                    params![finish.0, response, now().to_string()],
+                    params![finish.0, response, stamp()],
                 )?,
                 Err(error) => c.execute(
                     "UPDATE api_writes SET status = 'unconfirmed', error = ?2, finished_at = ?3 WHERE id = ?1",
-                    params![finish.0, error, now().to_string()],
+                    params![finish.0, error, stamp()],
                 )?,
             };
             Ok(())

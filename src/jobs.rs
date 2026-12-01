@@ -10,7 +10,7 @@ use anyhow::{Result, bail};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::app::{App, now};
+use crate::app::{App, now, stamp};
 use crate::db::Db;
 
 const LOG_LINES: usize = 40;
@@ -158,7 +158,7 @@ impl Jobs {
                 "UPDATE jobs SET status = 'failed', finished_at = ?1,
                      error = 'Server restarted mid-job; check YouTube before retrying.'
                  WHERE status = 'running'",
-                [now().to_string()],
+                [stamp()],
             )?;
             Ok(())
         })?;
@@ -190,7 +190,7 @@ impl Jobs {
                 c.execute(
                     "INSERT INTO jobs (id, channel, kind, args, status, submitted_at)
                      VALUES (?1, ?2, ?3, ?4, 'queued', ?5)",
-                    params![job_id, channel, kind, args.to_string(), now().to_string()],
+                    params![job_id, channel, kind, args.to_string(), stamp()],
                 )?;
                 Ok(())
             })
@@ -302,7 +302,7 @@ impl Jobs {
                 .call(move |c| {
                     c.execute(
                         "UPDATE jobs SET status = 'running', started_at = ?2 WHERE id = ?1",
-                        params![started, now().to_string()],
+                        params![started, stamp()],
                     )?;
                     Ok(())
                 })
@@ -329,7 +329,7 @@ impl Jobs {
                 .call(move |c| {
                     c.execute(
                         "UPDATE jobs SET status = ?2, result = ?3, error = ?4, finished_at = ?5 WHERE id = ?1",
-                        params![id, status, result, error, now().to_string()],
+                        params![id, status, result, error, stamp()],
                     )?;
                     Ok(())
                 })

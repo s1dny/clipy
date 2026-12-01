@@ -6,7 +6,7 @@ use futures::StreamExt;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::app::{App, now, video_id};
+use crate::app::{App, stamp, video_id};
 use crate::clips::ClipSelection;
 use crate::jobs::JobLog;
 use crate::queue::{self, Clip};
@@ -46,7 +46,7 @@ pub async fn prepare(app: &App, url: &str, include_video: bool, log: &JobLog) ->
                 .call(move |c| {
                     c.execute(
                         "INSERT OR REPLACE INTO transcripts (video_id, sentences, created_at) VALUES (?1, ?2, ?3)",
-                        params![id, text, now().to_string()],
+                        params![id, text, stamp()],
                     )?;
                     Ok(())
                 })
@@ -127,7 +127,7 @@ async fn save_selections(
             c.execute(
                 "INSERT INTO selections (channel, source_id, speaker, clips, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT (channel, source_id) DO UPDATE SET speaker = excluded.speaker, clips = excluded.clips",
-                params![row.0, row.1, row.2, row.3, now().to_string()],
+                params![row.0, row.1, row.2, row.3, stamp()],
             )?;
             Ok(())
         })
@@ -277,7 +277,7 @@ async fn insert(
         duration_ms: clip.duration_ms(),
         source: clip.source.clone(),
         edit_report: Some(report),
-        created_at: now().to_string(),
+        created_at: stamp(),
         discard_reason: None,
         youtube_id: None,
         publish_at: None,

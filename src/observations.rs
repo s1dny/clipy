@@ -7,7 +7,7 @@ use anyhow::{Result, bail};
 use rusqlite::params;
 use serde_json::{Map, Value, json};
 
-use crate::app::{App, now, parse_time};
+use crate::app::{App, now, parse_time, stamp};
 use crate::youtube;
 
 const RETENTION_DAYS: i64 = 35;
@@ -41,7 +41,7 @@ pub async fn snapshot(app: &App, channel: &str) -> Result<()> {
     let subscribers: Option<i64> = statistics["statistics"]["subscriberCount"]
         .as_str()
         .and_then(|s| s.parse().ok());
-    let (name, observed, cutoff) = (channel.to_owned(), now().to_string(), cutoff());
+    let (name, observed, cutoff) = (channel.to_owned(), stamp(), cutoff());
     app.db
         .call(move |c| {
             let transaction = c.transaction()?;

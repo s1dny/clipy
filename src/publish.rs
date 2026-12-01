@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use crate::app::{App, now};
+use crate::app::{App, stamp};
 use crate::clips::{MIN_VIDEO_MS, chapters_text};
 use crate::jobs::JobLog;
 use crate::queue::{self, Clip};
@@ -370,7 +370,7 @@ pub async fn publish(
             clip.youtube_id = Some(video.id.clone());
             set_thumbnail(app, &mut clip).await;
             clip.status = "uploaded".into();
-            clip.uploaded_at = Some(now().to_string());
+            clip.uploaded_at = Some(stamp());
             queue::store(app, &clip).await?;
             if upload_status == "processed" {
                 let _ = tokio::fs::remove_file(clip.video_path(app)).await;
@@ -400,7 +400,7 @@ pub async fn publish(
         Ok(id) => {
             clip.youtube_id = Some(id);
             clip.status = "uploaded".into();
-            clip.uploaded_at = Some(now().to_string());
+            clip.uploaded_at = Some(stamp());
             queue::store(app, &clip).await?;
             set_thumbnail(app, &mut clip).await;
             queue::store(app, &clip).await?;
