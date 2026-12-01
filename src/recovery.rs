@@ -70,7 +70,7 @@ async fn check_slot(
     target: jiff::Timestamp,
     excluded: &BTreeSet<String>,
 ) -> Result<()> {
-    let day = |t: jiff::Timestamp| t.to_zoned(app.timezone.clone()).date();
+    let day = |t: jiff::Timestamp| t.to_zoned_datetime(app.timezone.clone()).date();
     for video in youtube::channel_videos(app, channel, true).await?.iter() {
         if !excluded.contains(&video.id) && day(parse_time(&video.publish_time)?) == day(target) {
             bail!(

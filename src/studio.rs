@@ -34,9 +34,15 @@ const METRICS: [(&str, &str, f64); 6] = [
 ];
 
 /// Google needs a valid session, or this account lacks channel access.
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
+#[derive(Debug)]
 pub struct AuthRequired(String);
+
+impl std::fmt::Display for AuthRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for AuthRequired {}
 
 fn auth(message: &str) -> anyhow::Error {
     AuthRequired(message.into()).into()
@@ -384,7 +390,10 @@ impl Client {
                 "entity": entity,
             }),
         };
-        let offset = now().to_zoned(crate::app::sydney()).offset().seconds();
+        let offset = now()
+            .to_zoned_datetime(crate::app::sydney())
+            .offset()
+            .seconds();
         let tabs: Vec<Value> = METRICS
             .iter()
             .filter(|(metric, _, _)| include_revenue || *metric != "TOTAL_ESTIMATED_EARNINGS")
@@ -442,7 +451,7 @@ impl Client {
                     {
                         let stamp = datum["x"].as_f64().unwrap_or(0.0);
                         let day = jiff::Timestamp::from_millisecond(stamp as i64)?
-                            .to_zoned(reporting.clone())
+                            .to_zoned_datetime(reporting.clone())
                             .date();
                         let missing = anomalies.iter().any(|a| {
                             a["impact"] == "ANALYTICS_ANOMALY_IMPACT_DATA_MISSING"
@@ -603,7 +612,7 @@ async fn collect(app: &App, channel: &str, client: &mut Client) -> Result<Value>
     targets.truncate(10);
 
     let mut errors = Vec::new();
-    let end = now().to_zoned(crate::app::sydney()).date();
+    let end = now().to_zoned_datetime(crate::app::sydney()).date();
     let start = end.checked_sub(jiff::Span::new().days(70))?;
     match client
         .readings(&channel_id, None, "AUD", Some((start, end)), monetized)

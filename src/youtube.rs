@@ -24,11 +24,6 @@ pub const SCOPES: [&str; 4] = [
     "https://www.googleapis.com/auth/yt-analytics-monetary.readonly",
 ];
 
-/// No usable token, and nobody to consent interactively.
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub struct AuthError(pub String);
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Token {
     pub client_id: String,
@@ -79,25 +74,20 @@ pub async fn access_token(app: &App, channel: &str) -> Result<String> {
     let _guard = lock.lock().await;
     let path = app.token_file(channel);
     let text = std::fs::read_to_string(&path).map_err(|_| {
-        AuthError(format!(
+        anyhow::anyhow!(
             "No YouTube token at {}; run clipy auth {channel}.",
             path.display()
-        ))
+        )
     })?;
     let mut token: Token = serde_json::from_str(&text).map_err(|e| {
-        AuthError(format!(
-            "Unreadable YouTube token ({e}); run clipy auth {channel}."
-        ))
+        anyhow::anyhow!("Unreadable YouTube token ({e}); run clipy auth {channel}.")
     })?;
     let missing: Vec<_> = SCOPES
         .iter()
         .filter(|scope| !token.scopes.iter().any(|s| s == *scope))
         .collect();
     if !missing.is_empty() {
-        return Err(AuthError(format!(
-            "YouTube token lacks scopes {missing:?}; run clipy auth {channel} again."
-        ))
-        .into());
+        anyhow::bail!("YouTube token lacks scopes {missing:?}; run clipy auth {channel} again.");
     }
     if let (Some(access), Some(expires)) = (&token.access_token, token.expires_at)
         && expires > now() + jiff::SignedDuration::from_secs(60)
@@ -115,22 +105,17 @@ pub async fn access_token(app: &App, channel: &str) -> Result<String> {
         ])
         .send()
         .await
-        .map_err(|e| {
-            AuthError(format!(
-                "YouTube token refresh failed ({e}); try again later."
-            ))
-        })?;
+        .map_err(|e| anyhow::anyhow!("YouTube token refresh failed ({e}); try again later."))?;
     let status = response.status();
     let body: Value = response.json().await.unwrap_or_default();
     if !status.is_success() {
-        return Err(AuthError(format!(
+        anyhow::bail!(
             "YouTube token refresh failed ({status}: {body}); run clipy auth {channel} again."
-        ))
-        .into());
+        );
     }
     let access = body["access_token"]
         .as_str()
-        .ok_or_else(|| AuthError("Token refresh returned no access token.".into()))?
+        .ok_or_else(|| anyhow::anyhow!("Token refresh returned no access token."))?
         .to_owned();
     token.expires_at =
         Some(now() + jiff::SignedDuration::from_secs(body["expires_in"].as_i64().unwrap_or(3600)));

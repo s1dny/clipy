@@ -122,13 +122,3 @@ pub async fn shutdown() {
         _ = terminate.recv() => {}
     }
 }
-
-/// The public site: the channels' landing and privacy pages.
-pub async fn site(dir: std::path::PathBuf, port: u16) -> Result<()> {
-    let router = Router::new().fallback_service(tower_http::services::ServeDir::new(dir));
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
-    axum::serve(listener, router)
-        .with_graceful_shutdown(shutdown())
-        .await?;
-    Ok(())
-}

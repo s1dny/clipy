@@ -27,7 +27,7 @@ pub async fn transcribe(http: &reqwest::Client, audio: &Path, speech_model: &str
     let upload: Value = http
         .post(format!("{API}/upload"))
         .header("authorization", &key)
-        .body(reqwest::Body::wrap_stream(file_stream(file)))
+        .body(file)
         .timeout(Duration::from_secs(3600))
         .send()
         .await?
@@ -82,22 +82,6 @@ pub async fn transcribe(http: &reqwest::Client, audio: &Path, speech_model: &str
             _ => tokio::time::sleep(Duration::from_secs(3)).await,
         }
     }
-}
-
-/// A file as a stream of chunks, for a streaming upload body.
-pub fn file_stream(file: tokio::fs::File) -> impl futures::Stream<Item = std::io::Result<Vec<u8>>> {
-    use tokio::io::AsyncReadExt;
-    futures::stream::unfold(file, |mut file| async move {
-        let mut buffer = vec![0; 1 << 20];
-        match file.read(&mut buffer).await {
-            Ok(0) => None,
-            Ok(n) => {
-                buffer.truncate(n);
-                Some((Ok(buffer), file))
-            }
-            Err(error) => Some((Err(error), file)),
-        }
-    })
 }
 
 /// Split utterances into per-sentence segments using word-level timings.

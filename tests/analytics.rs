@@ -128,12 +128,12 @@ fn studio(fixture: &Fixture, req: &Req) -> Option<Resp> {
         ("VIDEO_THUMBNAIL_IMPRESSIONS_VTR", 6.04),
     ];
     let yesterday = jiff::Timestamp::now()
-        .to_zoned(jiff::tz::TimeZone::get("Australia/Sydney").unwrap())
+        .to_zoned_datetime(jiff::tz::TimeZone::get("Australia/Sydney").unwrap())
         .date()
         .yesterday()
         .unwrap();
     let stamp = yesterday
-        .to_zoned(jiff::tz::TimeZone::get("America/Los_Angeles").unwrap())
+        .to_zoned_datetime(jiff::tz::TimeZone::get("America/Los_Angeles").unwrap())
         .unwrap()
         .timestamp()
         .as_millisecond();
@@ -182,7 +182,7 @@ fn google(req: &Req) -> Option<Resp> {
                 2
             };
             let day = jiff::Timestamp::now()
-                .to_zoned(jiff::tz::TimeZone::UTC)
+                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
                 .date()
                 .checked_sub(jiff::Span::new().days(lag))
                 .unwrap();
@@ -286,7 +286,7 @@ fn collect(root: &Root, providers: &Providers, session: &std::path::Path) -> std
 
 fn analytics(metrics: &str) -> Value {
     let today = jiff::Timestamp::now()
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .date();
     json!({
         "ids": "channel==MINE", "dimensions": "day", "sort": "day", "metrics": metrics,

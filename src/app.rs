@@ -178,7 +178,7 @@ pub fn parse_time(value: &str) -> Result<jiff::Timestamp> {
     let civil: jiff::civil::DateTime = value
         .parse()
         .with_context(|| format!("Not an ISO 8601 time: {value}"))?;
-    Ok(civil.to_zoned(TimeZone::UTC)?.timestamp())
+    Ok(civil.to_zoned_datetime(TimeZone::UTC)?.timestamp())
 }
 
 pub fn sydney() -> TimeZone {

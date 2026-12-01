@@ -550,7 +550,7 @@ impl Channel {
     async fn write_notes_inner(&self, args: NotesArgs) -> Result<Value> {
         let content = if args.append {
             let stamp = now()
-                .to_zoned(self.app.timezone.clone())
+                .to_zoned_datetime(self.app.timezone.clone())
                 .strftime("%Y-%m-%d %H:%M %Z")
                 .to_string();
             format!("\n\n## {stamp}\n\n{}\n", args.content.trim())

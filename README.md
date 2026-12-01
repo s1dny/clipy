@@ -97,8 +97,7 @@ directory.
 ```
 
 The module runs the server and the agent, which starts at 04:00 every day. It
-runs the Studio collector when `studioCdp` is set and a static site when
-`siteDir` is set. See [`nix/module.nix`](nix/module.nix) for every option.
+runs the Studio collector when `studioCdp` is set. See [`nix/module.nix`](nix/module.nix) for every option.
 
 ## Development
 

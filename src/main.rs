@@ -46,13 +46,6 @@ enum Command {
         #[arg(long)]
         clips: Option<PathBuf>,
     },
-    /// Serve the public site.
-    Site {
-        #[arg(long)]
-        dir: PathBuf,
-        #[arg(long, default_value_t = 8080)]
-        port: u16,
-    },
 }
 
 #[tokio::main]
@@ -76,10 +69,6 @@ async fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli) -> Result<bool> {
-    if let Command::Site { dir, port } = cli.command {
-        server::site(dir, port).await?;
-        return Ok(true);
-    }
     if let Command::Agent { channels } = &cli.command {
         return agent::run(&std::env::current_dir()?, channels).await;
     }
@@ -151,7 +140,7 @@ async fn run(cli: Cli) -> Result<bool> {
             pipeline::process(&app, &channel, &url, &speaker, selections, &log).await?;
             sources::release(&app, &app::video_id(&url)?).await?;
         }
-        Command::Agent { .. } | Command::Site { .. } => unreachable!(),
+        Command::Agent { .. } => unreachable!(),
     }
     Ok(true)
 }

@@ -26,10 +26,9 @@
         config.allowUnfree = true;
       };
       inherit (pkgs) lib;
-      craneLib = (crane.mkLib pkgs).overrideToolchain pkgs.rust-bin.stable."1.99.1".default;
+      craneLib = (crane.mkLib pkgs).overrideToolchain (p: p.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml);
       args = {
-        pname = "clipy";
-        version = "0.1.0";
+        inherit (craneLib.crateNameFromCargoToml { cargoToml = ./Cargo.toml; }) pname version;
         src = lib.fileset.toSource {
           root = ./.;
           fileset = lib.fileset.unions [
