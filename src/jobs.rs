@@ -110,6 +110,8 @@ impl JobLog {
 pub struct Jobs {
     app: Arc<App>,
     wake: [tokio::sync::Notify; LANES.len()],
+    /// Told each time a job finishes, for whoever waits on one.
+    pub finished: tokio::sync::Notify,
 }
 
 fn row_to_json(row: &rusqlite::Row) -> rusqlite::Result<Value> {
@@ -165,6 +167,7 @@ impl Jobs {
         let jobs = Arc::new(Self {
             app,
             wake: Default::default(),
+            finished: Default::default(),
         });
         for lane in 0..LANES.len() {
             tokio::spawn(jobs.clone().work(lane));
@@ -334,6 +337,7 @@ impl Jobs {
                     Ok(())
                 })
                 .await;
+            self.finished.notify_waiters();
             if status == "succeeded" && RENDERS.contains(&job_kind.as_str()) {
                 let source = self
                     .app

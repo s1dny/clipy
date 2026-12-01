@@ -1009,20 +1009,22 @@ impl Channel {
     async fn wait_for_job(&self, Parameters(args): Parameters<WaitArgs>) -> CallToolResult {
         reply(
             async {
-                let deadline = std::time::Instant::now()
+                let deadline = tokio::time::Instant::now()
                     + Duration::from_secs(args.max_minutes.clamp(1, 14) as u64 * 60);
                 loop {
+                    // Made before the read, so a job finishing in between still wakes it.
+                    let finished = self.jobs.finished.notified();
                     let job = self.jobs.get(&args.job_id).await?;
                     if job["channel"] != self.name.as_str() {
                         bail!("No job {:?}; see list_jobs.", args.job_id);
                     }
                     if job["status"] == "succeeded"
                         || job["status"] == "failed"
-                        || std::time::Instant::now() > deadline
+                        || tokio::time::Instant::now() > deadline
                     {
                         return Ok(job);
                     }
-                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    let _ = tokio::time::timeout_at(deadline, finished).await;
                 }
             }
             .await,

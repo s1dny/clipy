@@ -1,9 +1,8 @@
 //! The daily unattended runs: for each channel, one Claude Code session
 //! driving that channel's MCP endpoint; then an observer session that reads
 //! them all and writes the owner's actions, sent over Matrix as one message
-//! under the stats header from the server. Sessions run one after another,
-//! so they never compete for the subscription's limits; one failing does
-//! not stop the rest.
+//! under the stats header from the server. The channels' sessions run side
+//! by side; one failing does not stop the rest.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
