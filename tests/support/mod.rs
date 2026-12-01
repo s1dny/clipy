@@ -471,7 +471,7 @@ impl Server {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             let ready = std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
-                && ureq_get(&format!("{}/healthz", server.base))
+                && http(&format!("{}/healthz", server.base), "GET", None)
                     .is_some_and(|(status, _)| status == 200);
             if ready {
                 return server;
@@ -511,70 +511,14 @@ pub fn free_port() -> u16 {
         .port()
 }
 
-/// A tiny blocking HTTP GET against the local server: (status, body).
-pub fn ureq_get(url: &str) -> Option<(u16, String)> {
-    http(url, "GET", None)
-}
-
+/// A blocking request to a local server: (status, body).
 pub fn http(url: &str, method: &str, authorization: Option<&str>) -> Option<(u16, String)> {
-    use std::io::{BufRead, BufReader, Read, Write};
-    let rest = url.strip_prefix("http://")?;
-    let (authority, path) = rest
-        .split_once('/')
-        .map_or((rest, "/".to_owned()), |(a, p)| (a, format!("/{p}")));
-    let mut stream = std::net::TcpStream::connect(authority).ok()?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(30)))
-        .ok()?;
-    let auth = authorization
-        .map(|a| format!("Authorization: {a}\r\n"))
-        .unwrap_or_default();
-    write!(stream, "{method} {path} HTTP/1.1\r\nHost: {authority}\r\n{auth}Content-Length: 0\r\nConnection: close\r\n\r\n").ok()?;
-    let mut reader = BufReader::new(stream);
-    let mut line = String::new();
-    reader.read_line(&mut line).ok()?;
-    let status = line.split_whitespace().nth(1)?.parse().ok()?;
-    let (mut length, mut chunked) = (None, false);
-    loop {
-        line.clear();
-        reader.read_line(&mut line).ok()?;
-        let header = line.trim_end().to_lowercase();
-        if header.is_empty() {
-            break;
-        }
-        if let Some(value) = header.strip_prefix("content-length:") {
-            length = value.trim().parse::<usize>().ok();
-        }
-        chunked |= header == "transfer-encoding: chunked";
+    let mut request = reqwest::blocking::Client::new().request(method.parse().ok()?, url);
+    if let Some(authorization) = authorization {
+        request = request.header("authorization", authorization);
     }
-    let mut body = Vec::new();
-    match length {
-        Some(n) => {
-            body.resize(n, 0);
-            reader.read_exact(&mut body).ok()?;
-        }
-        None => {
-            reader.read_to_end(&mut body).ok()?;
-        }
-    }
-    let body = String::from_utf8_lossy(&body).into_owned();
-    Some((status, if chunked { dechunk(&body) } else { body }))
-}
-
-fn dechunk(body: &str) -> String {
-    let mut out = String::new();
-    let mut rest = body;
-    while let Some((size, tail)) = rest.split_once("\r\n") {
-        let Ok(n) = usize::from_str_radix(size.trim(), 16) else {
-            break;
-        };
-        if n == 0 {
-            break;
-        }
-        out.push_str(&tail[..n]);
-        rest = &tail[n + 2..];
-    }
-    out
+    let response = request.send().ok()?;
+    Some((response.status().as_u16(), response.text().ok()?))
 }
 
 /// Call one tool over a fresh MCP connection, as the agent does.

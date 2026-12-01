@@ -145,7 +145,13 @@ fn ads_write_requires_verified_readback_and_surfaces_authentication() {
             .unwrap(),
     );
     let deadline = Instant::now() + Duration::from_secs(30);
-    while ureq_get(&format!("http://127.0.0.1:{port}/json/version")).is_none() {
+    while http(
+        &format!("http://127.0.0.1:{port}/json/version"),
+        "GET",
+        None,
+    )
+    .is_none()
+    {
         assert!(Instant::now() < deadline, "browser did not start");
         std::thread::sleep(Duration::from_millis(100));
     }
