@@ -203,6 +203,25 @@ pub async fn load_pending(app: &App, channel: &str, clip_id: &str) -> Result<Cli
     app.db.call(move |c| pending(c, &channel, &id)).await
 }
 
+/// Change a clip as it is now, in one step on the database thread, so what was
+/// saved while slow work ran (a render, a drawing) is kept.
+pub async fn update<T: Send + 'static>(
+    app: &App,
+    channel: &str,
+    clip_id: &str,
+    change: impl FnOnce(&mut Clip) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let (channel, id) = (channel.to_owned(), clip_id.to_owned());
+    app.db
+        .call(move |c| {
+            let mut clip = get(c, &channel, &id)?;
+            let out = change(&mut clip)?;
+            clip.save(c)?;
+            Ok(out)
+        })
+        .await
+}
+
 /// `Clip::save` from async code.
 pub async fn store(app: &App, clip: &Clip) -> Result<()> {
     let clip = clip.clone();

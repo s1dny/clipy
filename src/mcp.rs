@@ -427,29 +427,26 @@ impl Channel {
     }
 
     async fn edit_clip_inner(&self, args: EditClipArgs) -> Result<Value> {
-        let mut clip = self.clip(&args.clip_id).await?;
+        let clip = self.clip(&args.clip_id).await?;
         if clip.status != "pending" {
             bail!("Clip is {}; edit the live video instead.", clip.status);
         }
-        if let Some(title) = args.title {
+        if let Some(title) = &args.title {
             if title.contains('\u{2014}') {
                 bail!("Em dashes are not allowed in titles.");
             }
             if title.chars().count() > 100 {
                 bail!("YouTube titles are at most 100 characters.");
             }
-            clip.title = title;
         }
-        if let Some(description) = args.description {
-            if description.contains('\u{2014}') {
-                bail!("Em dashes are not allowed in descriptions.");
-            }
-            clip.description = description;
+        if args
+            .description
+            .as_ref()
+            .is_some_and(|d| d.contains('\u{2014}'))
+        {
+            bail!("Em dashes are not allowed in descriptions.");
         }
-        if let Some(tags) = args.tags {
-            clip.tags = tags;
-        }
-        if let Some(prompt) = args.thumbnail_prompt {
+        if let Some(prompt) = &args.thumbnail_prompt {
             let speaker = clip
                 .speaker
                 .clone()
@@ -457,15 +454,25 @@ impl Channel {
             crate::thumbnails::draw(
                 &self.app,
                 &self.name,
-                &prompt,
+                prompt,
                 speaker.as_deref(),
                 &clip.thumbnail_path(&self.app),
             )
             .await?;
-            clip.thumbnail_prompt = Some(prompt);
         }
-        queue::store(&self.app, &clip).await?;
-        Ok(clip.view())
+        queue::update(&self.app, &self.name, &args.clip_id, move |clip| {
+            if clip.status != "pending" {
+                bail!("Clip is {}; edit the live video instead.", clip.status);
+            }
+            clip.title = args.title.unwrap_or(std::mem::take(&mut clip.title));
+            clip.description = args
+                .description
+                .unwrap_or(std::mem::take(&mut clip.description));
+            clip.tags = args.tags.unwrap_or(std::mem::take(&mut clip.tags));
+            clip.thumbnail_prompt = args.thumbnail_prompt.or(clip.thumbnail_prompt.take());
+            Ok(clip.view())
+        })
+        .await
     }
 
     async fn thumbnail(&self, args: ThumbnailArgs) -> Result<Vec<u8>> {

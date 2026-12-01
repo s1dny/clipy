@@ -350,7 +350,7 @@ pub async fn edit_pending(
     changes: &Value,
     log: &JobLog,
 ) -> Result<Value> {
-    let mut clip = queue::load_pending(app, channel, clip_id).await?;
+    let clip = queue::load_pending(app, channel, clip_id).await?;
     let (speaker, mut plans) = saved_selections(app, channel, &clip.source_id)
         .await?
         .context("The clip's saved selections are missing.")?;
@@ -385,12 +385,21 @@ pub async fn edit_pending(
     )
     .await?;
     tokio::fs::rename(&edited, &output).await?;
-    clip.source = selection.source.clone();
-    clip.chapters = selection.chapters.clone();
-    clip.duration_ms = selection.duration_ms();
-    clip.edit_report = Some(report);
+    let (source, chapters, duration_ms) = (
+        selection.source.clone(),
+        selection.chapters.clone(),
+        selection.duration_ms(),
+    );
     plans[index] = selection;
     save_selections(app, channel, &clip.source_id, &speaker, &plans).await?;
-    queue::store(app, &clip).await?;
+    // Only what the render changed: a title edited or the clip discarded meanwhile stays so.
+    queue::update(app, channel, clip_id, move |clip| {
+        clip.source = source;
+        clip.chapters = chapters;
+        clip.duration_ms = duration_ms;
+        clip.edit_report = Some(report);
+        Ok(())
+    })
+    .await?;
     Ok(clip_id.into())
 }
