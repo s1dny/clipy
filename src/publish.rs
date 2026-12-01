@@ -203,6 +203,8 @@ pub async fn resumable_upload(
     let mut offset = 0;
     let mut failures = 0;
     loop {
+        // Asked each time: an upload can outlast the hour a token lasts.
+        let token = youtube::access_token(app, channel).await?;
         let end = (offset + CHUNK).min(total);
         let mut chunk = vec![0; end - offset];
         file.seek(std::io::SeekFrom::Start(offset as u64)).await?;
