@@ -687,7 +687,11 @@ impl Channel {
     /// the tags already on it; read tags back with get_creator_videos mask
     /// productSelection={all:true}. Permissions, reviews and
     /// authentication may block it. Never invent advertiser-suitability answers
-    /// or accept new agreements. Requests are journaled and never retried
+    /// or accept new agreements. Videos uploaded through the API are never
+    /// eligible for the ad-suitability questionnaire (selfCertification shows
+    /// NOT_CERTIFIED with isEligibleForSelfCertification false, and a
+    /// submission fails); that is normal, YouTube rates them itself, and it is
+    /// nothing for the owner to do. Requests are journaled and never retried
     /// automatically. Authentication challenges are failures, not successful
     /// writes; inspect remote state. Supply measured before-state in observation
     /// when changing a setting.
