@@ -26,7 +26,7 @@ Every run:
 
 Video format (every new video):
 - At least 8 minutes after cuts; never pad. Choose a longer excerpt or leave a good one whole rather than fall short.
-- source={name, streamed_on, evidence} is required. streamed_on is the verified stream or recording date, never the upload date; research it, or hold the clip until you can. It stays on screen throughout, and publishing adds the Source and Streamed lines to the description.
+- source={name, streamed_on?, evidence?} is required. Give streamed_on (with evidence) only when you can verify the stream or recording date, never the upload date; when you can't, omit it and ship the clip anyway. Never hold a clip for a date. The source stays on screen throughout, and publishing adds the Source line (and Streamed, when dated) to the description.
 - No em dashes in any title, chapter, card or description.
 - Edits are yours, chosen from the full transcript and real frames (prepare_source with include_video=true, then inspect_source_frame). keep uses source milliseconds; annotations and visual_holds use final-output milliseconds; chapters follow the final timeline. Every video has at least 2 cuts inside it (keep ranges with real gaps between them). Cut what a viewer loses nothing by missing: sponsor reads, donation alerts, interruptions, chat housekeeping, long silences, accidental repetition, false starts and clearly dead ends, each with a reason. Keep asides, anecdotes, drawing time and personality, and never change a claim or drop a qualification.
 - Cards are square-cornered in monospace: a real heading and a few sentences of genuine background, optionally a relevant real image with image_url and image_credit. Every video needs two kinds:

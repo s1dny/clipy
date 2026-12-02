@@ -31,10 +31,14 @@ fn source() -> Value {
     json!({"name": "Fixture stream", "streamed_on": "2020-01-02", "evidence": "Fixture broadcast metadata"})
 }
 
-fn plan() -> Value {
+fn undated() -> Value {
+    json!({"name": "Fixture stream"})
+}
+
+fn plan(source: &Value) -> Value {
     json!({
         "title": "Clip 01", "description": "A clip.", "thumbnail_prompt": "a compiler",
-        "start_ms": 0, "end_ms": 500000, "source": source(),
+        "start_ms": 0, "end_ms": 500000, "source": source,
         "keep": [
             {"start_ms": 0, "end_ms": 200000, "reason": "Opening argument"},
             {"start_ms": 210000, "end_ms": 400000, "reason": "Skip a donation alert"},
@@ -47,7 +51,7 @@ fn plan() -> Value {
     })
 }
 
-fn setup(status: &str) -> Setup {
+fn setup(status: &str, source: Value) -> Setup {
     let runtime = runtime();
     let youtube = Arc::new(Mutex::new(YouTube::default()));
     let handler = {
@@ -96,7 +100,7 @@ fn setup(status: &str) -> Setup {
         status,
         Some("Example Speaker"),
     );
-    let selection: clipy::clips::ClipSelection = serde_json::from_value(plan()).unwrap();
+    let selection: clipy::clips::ClipSelection = serde_json::from_value(plan(&source)).unwrap();
     let output = root
         .path()
         .join("channels/talks/clips/aaaaaaaaaaa-01/video.mp4");
@@ -116,12 +120,12 @@ fn setup(status: &str) -> Setup {
         .to_string();
     clip.start_ms = 1300;
     clip.duration_ms = 480000;
-    clip.source = Some(serde_json::from_value(source()).unwrap());
+    clip.source = Some(serde_json::from_value(source.clone()).unwrap());
     clip.edit_report = Some(report);
     clip.publish_at = Some(publish_at.clone());
     let saved = clip.clone();
     root.db().with(move |c| saved.save(c)).unwrap();
-    let plans = json!([plan()]).to_string();
+    let plans = json!([plan(&source)]).to_string();
     root.db()
         .with(move |c| {
             c.execute(
@@ -150,7 +154,7 @@ fn row(root: &Root) -> clipy::queue::Clip {
 
 #[test]
 fn scheduled_upload_survives_reset_and_lost_confirmation() {
-    let setup = setup("pending");
+    let setup = setup("pending", source());
     setup.youtube.lock().unwrap().reset = true;
     let server = Server::start(&setup.root, Some(&setup.providers), &[]);
     let base = server.base.as_str();
@@ -212,7 +216,7 @@ fn scheduled_upload_survives_reset_and_lost_confirmation() {
 
 #[test]
 fn a_publish_a_restart_cut_off_is_reconciled_not_uploaded_again() {
-    let setup = setup("pending");
+    let setup = setup("pending", source());
     let publish = |base: String| async move {
         let job = call(
             &base,
@@ -253,9 +257,37 @@ fn a_publish_a_restart_cut_off_is_reconciled_not_uploaded_again() {
 }
 
 #[test]
+fn a_source_without_a_known_stream_date_still_publishes() {
+    let setup = setup("pending", undated());
+    let server = Server::start(&setup.root, Some(&setup.providers), &[]);
+    let base = server.base.as_str();
+    setup.runtime.block_on(async {
+        let job = data(
+            &call(
+                base,
+                "talks",
+                "publish_clip",
+                json!({"clip_id": "aaaaaaaaaaa:01", "publish_at": setup.publish_at}),
+            )
+            .await,
+        );
+        let job = wait_job(base, "talks", &job).await;
+        assert_eq!(job["status"], "succeeded", "{job}\n{}", server.log());
+        let youtube = setup.youtube.lock().unwrap();
+        let description = youtube.inserted["snippet"]["description"].as_str().unwrap();
+        assert!(
+            description
+                .contains("Source: Fixture stream https://youtube.com/watch?v=aaaaaaaaaaa&t=1s"),
+            "{description}"
+        );
+        assert!(!description.contains("Streamed:"), "{description}");
+    });
+}
+
+#[test]
 fn publishing_refuses_a_pending_clip_below_the_video_format() {
-    let setup = setup("pending");
-    let mut old = plan();
+    let setup = setup("pending", source());
+    let mut old = plan(&source());
     old["keep"] = json!([]);
     old["annotations"] = json!([]);
     old["end_ms"] = 480000.into();
@@ -287,7 +319,7 @@ fn publishing_refuses_a_pending_clip_below_the_video_format() {
 
 #[test]
 fn repair_preserves_release_and_never_replaces_public_video() {
-    let setup = setup("uploaded");
+    let setup = setup("uploaded", source());
     let publish_at = setup.publish_at.clone();
     setup
         .root

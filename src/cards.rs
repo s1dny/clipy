@@ -175,16 +175,15 @@ pub fn card(
     Ok(image)
 }
 
-/// The persistent "21 July 2024 · Source" marker in the top right, on a
-/// full-frame transparent image.
+/// The persistent "21 July 2024 · Source" marker (just "Source" without a
+/// known date) in the top right, on a full-frame transparent image.
 pub fn source_bug(source: &SourceAttribution, width: u32, height: u32) -> Result<RgbaImage> {
     let (w, h) = (width as f64, height as f64);
     let font = Face::new(true, round(h * 0.021).max(9) as u32);
-    let text = format!(
-        "{} · {}",
-        source.streamed_on.strftime("%d %B %Y"),
-        source.name
-    );
+    let text = match source.streamed_on {
+        Some(date) => format!("{} · {}", date.strftime("%d %B %Y"), source.name),
+        None => source.name.clone(),
+    };
     let pad = round(h * 0.008).max(5);
     let margin = round(w * 0.02).max(5);
     let box_width = round(font.width(&text) as f64) + 2 * pad;

@@ -68,8 +68,8 @@ pub fn full_description(clip: &Clip, template: Option<&str>, live: Option<&str>)
     if !description.contains(&attribution) {
         description += &format!("\n\n{attribution}");
     }
-    if let Some(source) = &clip.source {
-        let streamed = format!("Streamed: {}", source.streamed_on);
+    if let Some(streamed_on) = clip.source.as_ref().and_then(|s| s.streamed_on) {
+        let streamed = format!("Streamed: {streamed_on}");
         if !description.contains(&streamed) {
             description += &format!("\n{streamed}");
         }
@@ -103,7 +103,7 @@ async fn check_release(clip: &Clip, video: &Path) -> Result<()> {
         bail!("Em dashes are not allowed in video titles.");
     }
     let source = clip.source.as_ref().context(
-        "Every video needs its verified stream date and source. Re-render this pending clip with edit_video first.",
+        "Every video needs its source. Re-render this pending clip with edit_video first.",
     )?;
     let rendered = clip
         .edit_report
@@ -112,7 +112,7 @@ async fn check_release(clip: &Clip, video: &Path) -> Result<()> {
         .unwrap_or_default();
     if rendered != serde_json::to_value(source)? {
         bail!(
-            "Every video must be rendered with its verified stream date and source visible. Re-render this pending clip first."
+            "Every video must be rendered with its source visible. Re-render this pending clip first."
         );
     }
     let media = crate::render::media_info(video).await?;

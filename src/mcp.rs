@@ -913,9 +913,10 @@ impl Channel {
     /// accurate summary), source-relative start_ms/end_ms, thumbnail_prompt,
     /// optional score and chapters [{start_seconds, title}] relative to the
     /// FINAL output. Every release must be at least 8 minutes after cuts and
-    /// include source={name, streamed_on, evidence} with a verified
-    /// stream/recording date, which stays visible throughout. Never substitute
-    /// an upload date. No em dashes. keep=[{start_ms,end_ms,reason}] gives
+    /// include source={name, streamed_on?, evidence?}, which stays visible
+    /// throughout. Give streamed_on (with evidence) only when the stream or
+    /// recording date is verified; never substitute an upload date, and never
+    /// hold a clip for want of one. No em dashes. keep=[{start_ms,end_ms,reason}] gives
     /// chronological retained SOURCE ranges within start_ms/end_ms, with at
     /// least 2 real gaps between them (2 cuts). annotations=[{start_ms,
     /// end_ms, label, text, evidence, heading?, image_url?, image_credit?,
@@ -1062,12 +1063,12 @@ impl Channel {
         reply(self.edit_clip_inner(args).await)
     }
 
-    /// Re-render a PENDING video with its mandatory verified stream date and
-    /// source, and optionally revise cuts, cards, holds and chapters. Omitted
+    /// Re-render a PENDING video with its mandatory source (and its stream
+    /// date when verified), and optionally revise cuts, cards, holds and chapters. Omitted
     /// fields keep the existing edits; [] clears that edit type. Output must
     /// remain at least 8 minutes, with at least 2 cuts, an opening title card
     /// and a later explainer card, as process_source describes. No em dashes or printed category labels.
-    /// Returns a background job. Never for uploaded videos. The source date is a
+    /// Returns a background job. Never for uploaded videos. Any source date is a
     /// stream/recording date, never an upload date.
     #[tool(annotations(
         read_only_hint = false,

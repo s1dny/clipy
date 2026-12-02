@@ -18,11 +18,14 @@ const EM_DASH: char = '\u{2014}';
 pub struct SourceAttribution {
     /// The source's name as shown on screen (at most 80 characters).
     pub name: String,
-    /// The verified stream or recording date (YYYY-MM-DD), never an upload date.
-    #[schemars(with = "String")]
-    pub streamed_on: jiff::civil::Date,
-    /// How the date was verified.
-    pub evidence: String,
+    /// The stream or recording date (YYYY-MM-DD) when it is known, never an
+    /// upload date. Omit it rather than guess; the clip still ships.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    pub streamed_on: Option<jiff::civil::Date>,
+    /// How the date was verified; required with streamed_on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
 }
 
 /// A retained source range, in source milliseconds.
@@ -166,7 +169,16 @@ impl ClipSelection {
         }
         if let Some(source) = &self.source {
             length(&source.name, 1, 80, "source name")?;
-            length(&source.evidence, 1, usize::MAX, "source evidence")?;
+            match (&source.streamed_on, &source.evidence) {
+                (Some(_), Some(evidence)) => length(evidence, 1, usize::MAX, "source evidence")?,
+                (Some(_), None) => {
+                    bail!("A streamed_on date needs evidence of how it was verified.")
+                }
+                (None, Some(_)) => {
+                    bail!("Source evidence describes streamed_on; omit it without a date.")
+                }
+                (None, None) => {}
+            }
             no_em_dash(&source.name, "the source name")?;
         }
         let mut previous = self.start_ms;
@@ -247,7 +259,7 @@ impl ClipSelection {
         }
         if self.source.is_none() {
             bail!(
-                "Every video needs source name, verified streamed_on date, and date evidence. An upload date is not a stream date."
+                "Every video needs a source name. Add streamed_on and evidence only when the stream date is verified; an upload date is not a stream date."
             );
         }
         if self.internal_cuts() < MIN_CUTS {
