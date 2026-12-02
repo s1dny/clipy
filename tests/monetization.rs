@@ -211,5 +211,11 @@ fn ads_write_requires_verified_readback_and_surfaces_authentication() {
         let denied = call(base, "talks", "studio_api_request", foreign).await;
         assert!(is_error(&denied));
         assert_eq!(state.lock().unwrap().writes, 2);
+        // Shopping requests name their video as externalVideoId.
+        let search = json!({"endpoint": "monetization/get_shopping_settings", "payload": {
+            "searchShoppingProductsRequest": {"shoppingDescriptor": {"editDescriptor": {"externalVideoId": "another-video"}},
+                "searchQuery": {"rawQuery": "book", "thirdPartyQueryConfig": {}, "productSourceRestrict": "PRODUCT_SOURCE_ALL"}}}});
+        let denied = call(base, "talks", "studio_api_request", search).await;
+        assert!(is_error(&denied) && text(&denied).contains("must belong to this channel"), "{}", text(&denied));
     });
 }

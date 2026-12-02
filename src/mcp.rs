@@ -674,7 +674,18 @@ impl Channel {
     /// and criticalRead=true. video_manager/metadata_update takes
     /// encryptedVideoId and monetizationSettings={newMonetizeWithAds:true}. Read
     /// the video back and verify userSetMonetization and effectiveStatus
-    /// separately; a 200 response is not verification. Permissions, reviews and
+    /// separately; a 200 response is not verification. Shopping product tags:
+    /// monetization/get_shopping_settings with
+    /// searchShoppingProductsRequest={shoppingDescriptor:{editDescriptor:
+    /// {externalVideoId}}, searchQuery:{rawQuery, thirdPartyQueryConfig:{},
+    /// productSourceRestrict:"PRODUCT_SOURCE_ALL"}} searches the affiliate
+    /// catalogue (403 or failed precondition: the channel is not in the
+    /// Shopping affiliate program). video_manager/metadata_update with
+    /// encryptedVideoId and productsSelection={productTags:[...], productStickerMetadata:
+    /// {autoStickerMetadata:{}}, enableGlobalProductStickerFeature:true} sets
+    /// the video's whole tag list from each item's productTag, so include
+    /// the tags already on it; read tags back with get_creator_videos mask
+    /// productSelection={all:true}. Permissions, reviews and
     /// authentication may block it. Never invent advertiser-suitability answers
     /// or accept new agreements. Requests are journaled and never retried
     /// automatically. Authentication challenges are failures, not successful

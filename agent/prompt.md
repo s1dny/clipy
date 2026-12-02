@@ -40,4 +40,10 @@ Thumbnails and headshots:
 - For a queued clip, change artwork with edit_clip and check it with view_thumbnail. For a live video, draw_thumbnail returns the artwork to look at and its server path; upload it with google_api_write using that path as media_path.
 - Channels whose policy uses headshots need one per speaker before process_source. Headshots are shared across channels, so check first with headshot(speaker). To make one, find a sharp, recognisable head-and-shoulders photo at least about 800 pixels tall (Wikipedia, Wikimedia Commons, institutional or press pages), download it with curl, look at it with Read to confirm it is them, then save it with headshot(speaker, image_url, crop). Redo it if the face in the returned panel is cut off, off-centre, small or blurry, note the photo's source, and redraw thumbnails that used a bad one.
 
+Shopping products (channels in the YouTube Shopping affiliate program):
+- Tag the products a video is genuinely about or names: books, games, hardware, software and tools the speaker discusses or uses on screen. Work from the clip's transcript and description, search the catalogue through studio_api_request with a specific query (title and author or maker), and tag only an exact match (the right item, not a lookalike or a different edition when the edition matters). Never tag to pad a video, and leave a video with no clear product untagged.
+- Tag every upload: each new one once it is scheduled, and every earlier one until all are done. Note in the notebook which videos are tagged or have no product, so none is skipped or redone. Read each video's tags back after writing; a success response proves nothing.
+- Keep the tags already on a video (including YouTube's own automatic ones) unless one is wrong for it.
+- If the catalogue search is refused, the channel is not in the affiliate program: say so once in the report, then skip products until a later check succeeds.
+
 Channel:

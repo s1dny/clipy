@@ -888,7 +888,7 @@ fn targets(value: &Value, channel_id: &str, videos: &mut BTreeSet<String>) -> Re
                     bail!("Studio requests must stay within this channel.");
                 }
                 match (key.as_str(), child) {
-                    ("videoId" | "encryptedVideoId", Value::String(id)) => {
+                    ("videoId" | "encryptedVideoId" | "externalVideoId", Value::String(id)) => {
                         videos.insert(id.clone());
                     }
                     ("videoIds", Value::Array(ids)) => {
