@@ -16,6 +16,29 @@
         "type": "github"
       }
     },
+    "forge": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "rust-overlay": [
+          "rust-overlay"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796887300,
+        "narHash": "sha256-TxtfxbwhUsKLl/idBoBfVbCEyZpV1GFys4Nl4Muit1s=",
+        "ref": "refs/heads/main",
+        "rev": "7d972ea7fa6dc9789b65681a23ab3f9d0bd659e5",
+        "revCount": 1445,
+        "type": "git",
+        "url": "https://git.aza.network/aza/forge"
+      },
+      "original": {
+        "type": "git",
+        "url": "https://git.aza.network/aza/forge"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1795911899,
@@ -35,6 +58,7 @@
     "root": {
       "inputs": {
         "crane": "crane",
+        "forge": "forge",
         "nixpkgs": "nixpkgs",
         "rust-overlay": "rust-overlay"
       }
