@@ -11,6 +11,11 @@ use support::*;
 
 /// Codex's stream-json output, scripted by FAKE_MODE and attempt.
 const FAKE_CODEX: &str = r#"#!/bin/sh
+case "$*" in
+  *'mcp_servers.clipy.default_tools_approval_mode="approve"'*) ;;
+  *) exit 1 ;;
+esac
+test -n "$CLIPY_MCP_TOKEN" && test -z "$MATRIX_ACCESS_TOKEN" || exit 1
 cat > prompt
 n=$(( $(cat attempts 2>/dev/null || echo 0) + 1 ))
 echo "$n" > attempts

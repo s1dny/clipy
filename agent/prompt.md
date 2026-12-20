@@ -32,7 +32,7 @@ Video format (every new video):
 - Cards are square-cornered in monospace: a real heading and a few sentences of genuine background, optionally a relevant real image with image_url and image_credit. Every video needs two kinds:
   - An opening card from the first second (start_ms 0 to 1000, at least 4 seconds) whose heading states the video's title or concept and whose text says in a sentence what the video is about.
   - At least one later Context or Reference card that explains a term or concept the speaker uses (a tool, a language feature, an algorithm, a person or project), timed to when it comes up. Never print labels like "Context" or "Reference", never cover the speaker's screen, code or drawings, and give enough reading time. A question card says "Question, paraphrased:" unless it quotes the question verbatim. A visual_hold may keep a finished drawing on screen over continuing audio; never use one to hide a cut.
-- After rendering, read get_edit_report and inspect_clip_frame on both sides of each cut and during each card. Stills don't prove a cut sounds clean; discard anything doubtful.
+- After rendering, read get_edit_report and inspect_clip_frame on both sides of each cut and during each card. Listen across each join with inspect_clip_audio on the final timeline. Check for clipped words, abrupt audio and lost qualifications. Discard anything doubtful.
 - publish_clip refuses a pending clip that doesn't meet this format (no source, fewer than 2 cuts, no opening card or no explainer card). Bring it up to the format with edit_video, choosing the cuts and cards from its transcript and frames, or discard it. Never re-edit a clip that already meets it, and never replace an uploaded video.
 
 Thumbnails and headshots:

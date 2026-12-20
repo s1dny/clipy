@@ -909,6 +909,28 @@ impl Channel {
         )
     }
 
+    /// Listen to the rendered audio around a join, at_ms on the final
+    /// timeline. The audio begins 4096 ms before the join or at the start.
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    async fn inspect_clip_audio(
+        &self,
+        Parameters(args): Parameters<ClipFrameArgs>,
+    ) -> CallToolResult {
+        let audio = async {
+            let clip = self.clip(&args.clip_id).await?;
+            anyhow::ensure!(args.at_ms < clip.duration_ms, "Timestamp outside the clip");
+            crate::render::cut_audio(&clip.video_path(&self.app), args.at_ms).await
+        }
+        .await;
+        match audio {
+            Ok(bytes) => CallToolResult::success(vec![ContentBlock::audio(
+                base64::engine::general_purpose::STANDARD.encode(bytes),
+                "audio/mpeg",
+            )]),
+            Err(error) => reply(Err(error)),
+        }
+    }
+
     /// Exact final-output edit timestamps, retained/removed source ranges, card
     /// text and evidence, and technical output measurements. Chapters use final
     /// time too.

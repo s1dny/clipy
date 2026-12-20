@@ -148,6 +148,8 @@ pub(crate) fn codex(work: &Path, model: &str) -> tokio::process::Command {
             "--model",
             model,
             "-c",
+            "approval_policy=\"never\"",
+            "-c",
             "forced_login_method=\"chatgpt\"",
         ])
         .env_clear();
@@ -193,6 +195,10 @@ async fn session(
             "mcp_servers.clipy.bearer_token_env_var=\"CLIPY_MCP_TOKEN\"",
             "-c",
             "mcp_servers.clipy.required=true",
+            // This channel's authenticated endpoint is the unattended runner's
+            // only MCP server. Codex otherwise rejects writes in exec mode.
+            "-c",
+            "mcp_servers.clipy.default_tools_approval_mode=\"approve\"",
             "-c",
             "mcp_servers.clipy.tool_timeout_sec=1024",
             "-c",

@@ -2,7 +2,7 @@
 //! holds with one continuous ffmpeg encode. No model, silence threshold or
 //! topic heuristic chooses edits here. Reports use output timestamps.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -166,7 +166,9 @@ pub async fn render(
     let total = seconds(selection.duration_ms());
     let parent = output.parent().context("output has no folder")?;
     tokio::fs::create_dir_all(parent).await?;
-    let work = tempfile_dir(parent)?;
+    let work = tempfile::Builder::new()
+        .prefix(".render-")
+        .tempdir_in(parent)?;
 
     // Seek once to the bounding excerpt; every trim below is relative to it.
     let seek = [
@@ -344,22 +346,32 @@ fn parse_rate(rate: &str) -> f64 {
     if value > 0.0 { value } else { 30.0 }
 }
 
-fn tempfile_dir(parent: &Path) -> Result<TempDir> {
-    let path = parent.join(format!(".render-{}", uuid::Uuid::new_v4().simple()));
-    std::fs::create_dir_all(&path)?;
-    Ok(TempDir(path))
-}
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+/// A short listen across a join on the output timeline. Seek in the
+/// rendered file so the audio includes the actual encode and edit.
+pub async fn cut_audio(path: &Path, at_ms: i64) -> Result<Vec<u8>> {
+    anyhow::ensure!(at_ms >= 0, "Audio timestamp must be nonnegative.");
+    let start = (at_ms - 4096).max(0);
+    let out = run(Command::new("ffmpeg")
+        .args(["-v", "error", "-ss", &seconds(start), "-i"])
+        .arg(path)
+        .args([
+            "-t",
+            &seconds(8192),
+            "-map",
+            "0:a:0",
+            "-map_metadata",
+            "-1",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-b:a",
+            "64k",
+            "-f",
+            "mp3",
+            "-",
+        ]))
+    .await?;
+    anyhow::ensure!(out.len() > 512, "No audio at that timestamp.");
+    Ok(out)
 }

@@ -383,6 +383,12 @@ fn agent_reads_full_source_and_submits_renderable_selections() {
         let frame = image(&call(base, "talks", "inspect_clip_frame", json!({"clip_id": "ccccccccccc:01", "at_ms": 1000})).await);
         assert_eq!((frame.width(), frame.height()), (320, 180));
 
+        let audio=call(base,"talks","inspect_clip_audio",json!({"clip_id":"ccccccccccc:01","at_ms":4096})).await;
+        let sound=audio.content[0].as_audio().expect("MCP audio");
+        assert_eq!(sound.mime_type,"audio/mpeg");
+        assert!(!sound.data.is_empty());
+        assert!(is_error(&call(base,"talks","inspect_clip_audio",json!({"clip_id":"ccccccccccc:01","at_ms":480000})).await));
+
         // A source can explicitly produce nothing, without media or a
         // headshot, and that decision survives a retry.
         seed_transcript(&root, "ddddddddddd", &json!(sentences));
