@@ -57,14 +57,12 @@ fn setup(status: &str, source: Value) -> Setup {
     let handler = {
         let youtube = youtube.clone();
         Arc::new(move |req: Req| {
-            YouTube::handle(&youtube, &req)
-                .or_else(|| openrouter(&req))
-                .unwrap_or_else(|| {
-                    Resp::status(
-                        404,
-                        json!({"error": format!("no fake for {}{}", req.host, req.path)}),
-                    )
-                })
+            YouTube::handle(&youtube, &req).unwrap_or_else(|| {
+                Resp::status(
+                    404,
+                    json!({"error": format!("no fake for {}{}", req.host, req.path)}),
+                )
+            })
         })
     };
     let providers = providers(&runtime, handler);

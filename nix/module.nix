@@ -3,7 +3,7 @@
 # - clipy: the server (`clipy serve`), with the channels' MCP endpoints.
 # - clipy-studio: the collector, which reads YouTube Studio through a signed-in browser's
 #   DevTools port (studioCdp).
-# - clipy-agent: the daily Claude sessions for the channels, then the report, on a timer.
+# - clipy-agent: the daily Codex sessions for the channels, then the report, on a timer.
 {
   config,
   lib,

@@ -69,10 +69,7 @@ fn correlation(a: &[f32], b: &[f32]) -> f64 {
 
 fn resume_exports_synchronized_media(codec: &str, extension: &str) {
     let runtime = runtime();
-    let providers = providers(
-        &runtime,
-        Arc::new(|req| openrouter(&req).unwrap_or_else(|| Resp::status(404, json!({})))),
-    );
+    let providers = providers(&runtime, Arc::new(|_| Resp::status(404, json!({}))));
     let root = Root::new(CONFIG);
     let source = root.path().join("sources/aaaaaaaaaaa");
     std::fs::create_dir_all(&source).unwrap();
@@ -237,10 +234,7 @@ fn blue_source(source: &Path) {
 #[test]
 fn agent_reads_full_source_and_submits_renderable_selections() {
     let runtime = runtime();
-    let providers = providers(
-        &runtime,
-        Arc::new(|req| openrouter(&req).unwrap_or_else(|| Resp::status(404, json!({})))),
-    );
+    let providers = providers(&runtime, Arc::new(|_| Resp::status(404, json!({}))));
     let root = Root::new(CONFIG);
     let url = "https://youtube.com/watch?v=ccccccccccc";
     let utterances: Vec<Value> = ["A", "B", "A", "A"]
@@ -410,10 +404,7 @@ fn agent_reads_full_source_and_submits_renderable_selections() {
 #[test]
 fn cli_edited_ranges_context_hold_and_resume() {
     let runtime = runtime();
-    let providers = providers(
-        &runtime,
-        Arc::new(|req| openrouter(&req).unwrap_or_else(|| Resp::status(404, json!({})))),
-    );
+    let providers = providers(&runtime, Arc::new(|_| Resp::status(404, json!({}))));
     let root = Root::new(CONFIG);
     let source = root.path().join("sources/aaaaaaaaaaa");
     std::fs::create_dir_all(&source).unwrap();

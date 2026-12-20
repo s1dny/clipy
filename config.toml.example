@@ -4,7 +4,6 @@
 # in clipy.db); the default here only seeds a new channel.
 
 [models]
-image = "bytedance-seed/seedream-5-0-lite"
 speech = "universal-3-5-pro"
 
 [defaults]
@@ -22,8 +21,11 @@ Write the selections yourself and submit them through process_source using its s
 """
 
 illustration_prompt_template = """
-Create a simple illustration for a YouTube thumbnail about: {prompt}.
-Use a pure WHITE background (#FFFFFF).
+Show {prompt} as one understated object on pure white (#FFFFFF), fully in frame.
+Use a plain catalogue photograph for physical objects or a precise textbook
+illustration for technical ideas. Natural colours, matte materials, diffuse
+light. Any essential lettering is printed on the object. No portraits,
+headlines, glow, neon, glossy effects, or extra decoration.
 """
 
 # A channel about one person: a fixed speaker and thumbnail template (in

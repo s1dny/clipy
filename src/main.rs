@@ -18,7 +18,7 @@ struct Cli {
 enum Command {
     /// Serve the channels' MCP endpoints and run background jobs.
     Serve,
-    /// Run the daily Claude sessions for these channels, then the report.
+    /// Run the daily Codex sessions for these channels, then the report.
     Agent { channels: Vec<String> },
     /// Run the private browser's Studio request worker and the hourly collector.
     Studio,

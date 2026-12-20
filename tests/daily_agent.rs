@@ -1,4 +1,4 @@
-//! The daily runner drives Claude Code per channel, retries only a usage
+//! The daily runner drives Codex per channel, retries only a usage
 //! limit hit before any tool ran, gives each channel its policy from
 //! config.toml, and sends one report over Matrix.
 
@@ -9,22 +9,19 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 use support::*;
 
-/// Claude Code's stream-json output, scripted by FAKE_MODE and attempt.
-const FAKE_CLAUDE: &str = r#"#!/bin/sh
+/// Codex's stream-json output, scripted by FAKE_MODE and attempt.
+const FAKE_CODEX: &str = r#"#!/bin/sh
 cat > prompt
 n=$(( $(cat attempts 2>/dev/null || echo 0) + 1 ))
 echo "$n" > attempts
 emit() { printf '%s\n' "$1"; }
-limited='{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"You have hit your usage limit.","usage":{"input_tokens":0,"output_tokens":0}}'
+limited='{"type":"turn.failed","error":{"message":"You have hit your usage limit."}}'
 if [ "$(basename "$PWD")" = observer ]; then
   emit "$limited"
   exit 1
 fi
-emit '{"type":"system","subtype":"init","model":"claude-opus-5-5"}'
 if [ "$FAKE_MODE" = partial ]; then
-  emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__clipy__write_notes","input":{}}]}}'
-  emit '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"Saved.","is_error":false}]}}'
-  emit '{"type":"assistant","message":{"content":[{"type":"text","text":"Notebook updated."}]}}'
+  emit '{"type":"item.completed","item":{"type":"mcp_tool_call","server":"clipy","tool":"write_notes","status":"completed"}}'
   emit "$limited"
   exit 1
 fi
@@ -32,10 +29,9 @@ if [ "$n" = 1 ]; then
   emit "$limited"
   exit 1
 fi
-emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__clipy__read_notes","input":{}}]}}'
-emit '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"(empty)","is_error":false}]}}'
-emit '{"type":"assistant","message":{"content":[{"type":"text","text":"Channel run completed."}]}}'
-emit '{"type":"result","subtype":"success","is_error":false,"result":"Channel run completed.","usage":{"input_tokens":100,"cache_read_input_tokens":80,"cache_creation_input_tokens":20,"output_tokens":10}}'
+emit '{"type":"item.completed","item":{"type":"mcp_tool_call","server":"clipy","tool":"read_notes","status":"completed"}}'
+emit '{"type":"item.completed","item":{"type":"agent_message","text":"Channel run completed."}}'
+emit '{"type":"turn.completed","usage":{"input_tokens":200,"cached_input_tokens":80,"output_tokens":10}}'
 "#;
 
 fn daily_run(mode: &str, attempts: &str, succeeds: bool) {
@@ -61,17 +57,15 @@ fn daily_run(mode: &str, attempts: &str, succeeds: bool) {
     };
     let providers = providers(&runtime, handler);
     let root = Root::new(CONFIG);
-    root.tool("claude", FAKE_CLAUDE);
+    root.tool("codex", &FAKE_CODEX.replace("$FAKE_MODE", mode));
     let work = root.path().join("work");
     let output = command(&root, None, &["agent", "talks"])
-        .env("CLAUDE_CODE_OAUTH_TOKEN", "fixture")
         .env("CLIPY_SERVER", providers.url())
         .env("CLIPY_AGENT_WORK_DIR", &work)
         .env("CLIPY_QUOTA_RETRY_SECONDS", "0")
         .env("MATRIX_HOMESERVER", providers.url())
         .env("MATRIX_ACCESS_TOKEN", "fake")
         .env("MATRIX_ROOM", "!test:local")
-        .env("FAKE_MODE", mode)
         .output()
         .unwrap();
     let log = format!(

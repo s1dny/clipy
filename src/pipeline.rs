@@ -65,8 +65,7 @@ pub async fn prepare(app: &App, url: &str, include_video: bool, log: &JobLog) ->
     }))
 }
 
-/// The most sentences one page returns: about 20k tokens, under Claude
-/// Code's limit for a tool result.
+/// The most sentences one page returns: about 20k tokens.
 pub const TRANSCRIPT_PAGE: usize = 500;
 
 /// Lossless pages; next_offset is null only when the end has been reached.

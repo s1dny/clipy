@@ -130,6 +130,11 @@ pub struct StudioArgs {
 }
 
 #[derive(Deserialize, JsonSchema)]
+pub struct LaunchArgs {
+    age_hours: u32,
+}
+
+#[derive(Deserialize, JsonSchema)]
 pub struct PageArgs {
     #[serde(default)]
     offset: usize,
@@ -710,6 +715,20 @@ impl Channel {
                 args.observation,
             )
             .await,
+        )
+    }
+
+    /// Compare uploads at the same age. First available Studio since-publication
+    /// reading at or after age_hours, with actual age, revenue, RPM, reach, watch
+    /// time and recorded changes through that reading. Check age and revenue lag.
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    async fn compare_launches(&self, Parameters(args): Parameters<LaunchArgs>) -> CallToolResult {
+        let channel = self.name.clone();
+        reply(
+            self.app
+                .db
+                .call(move |c| crate::observations::launches(c, &channel, args.age_hours))
+                .await,
         )
     }
 

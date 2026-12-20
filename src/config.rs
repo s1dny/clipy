@@ -18,7 +18,9 @@ pub const PROMPT_KEYS: [&str; 3] = [
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Models {
-    image: Option<String>,
+    // Accept old configs during rolling upgrades.
+    #[serde(rename = "image")]
+    _legacy_image: Option<String>,
     speech: Option<String>,
 }
 
@@ -76,7 +78,6 @@ impl ChannelConfig {
 
 #[derive(Debug, Clone)]
 pub struct Config {
-    pub image_model: String,
     pub speech_model: String,
     /// Channels in config.toml order.
     pub channels: Vec<(String, ChannelTable)>,
@@ -111,10 +112,6 @@ impl Config {
             channels.push((name, merged));
         }
         let config = Self {
-            image_model: file
-                .models
-                .image
-                .unwrap_or_else(|| "bytedance-seed/seedream-5-0-lite".into()),
             speech_model: file
                 .models
                 .speech

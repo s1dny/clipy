@@ -27,9 +27,11 @@ fn channels_keep_notes_clips_and_artwork_separate() {
     let providers = providers(
         &runtime,
         Arc::new(|req| {
-            openrouter(&req)
-                .or_else(|| (req.host == "images.test").then(|| Resp::bytes("image/png", photo())))
-                .unwrap_or_else(|| Resp::status(404, json!({})))
+            if req.host == "images.test" {
+                Resp::bytes("image/png", photo())
+            } else {
+                Resp::status(404, json!({}))
+            }
         }),
     );
     let root = Root::new(CONFIG);

@@ -245,7 +245,6 @@ fn setup(monetized: bool) -> (tokio::runtime::Runtime, Providers, Root, Arc<Fixt
                 .or_else(|| YouTube::handle(&fixture.youtube, &req))
                 .or_else(|| studio(&fixture, &req))
                 .or_else(|| google(&req))
-                .or_else(|| openrouter(&req))
                 .unwrap_or_else(|| {
                     Resp::status(
                         404,
@@ -553,4 +552,31 @@ fn discovered_api_methods_preserve_raw_data_and_separate_writes() {
             .unwrap();
         assert_eq!(std::fs::canonicalize(path).unwrap(), std::fs::canonicalize(&inside).unwrap());
     });
+}
+
+#[test]
+fn launches_preserve_missing_revenue_and_changes_as_of_the_reading() {
+    let root = Root::new(CONFIG);
+    root.db().with(|c| {
+        c.execute_batch(r#"
+            INSERT INTO clips(channel,source_id,number,status,title,description,start_ms,end_ms,duration_ms,created_at,youtube_id,publish_at)
+            VALUES ('talks','src',1,'uploaded','Original','',0,512000,512000,'','video','2026-12-01T11:00:00+11:00');
+            INSERT INTO studio_video_readings VALUES
+            ('talks','video','2026-12-02T00:01:00Z','','since_published',1,'USD','{"views":100}',''),
+            ('talks','video','2026-12-03T00:01:00Z','','since_published',1,'USD','{"views":200,"revenue_usd":0.4}',''),
+            ('science','video','2026-12-02T00:00:00Z','','since_published',1,'USD','{"views":999}','');
+            INSERT INTO api_writes(id,channel,api,version,method,parameters,status,started_at)
+            VALUES ('edit','talks','youtube','v3','videos.update','{"body":{"id":"video","snippet":{"title":"New"}}}','succeeded','2026-12-02T12:00:00Z');
+        "#)?;
+        let launches=|hours|clipy::observations::launches(c,"talks",hours);
+        let early=&launches(24)?["launches"][0];
+        assert_eq!(early["metrics"]["views"],100);
+        assert!(early["rpm_usd"].is_null());
+        assert_eq!(early["changes"],json!([]));
+        let later=&launches(48)?["launches"][0];
+        assert_eq!(later["rpm_usd"],2.0);
+        assert_eq!(later["changes"][0]["title"],"New");
+        assert_eq!(launches(64)?["launches"],json!([]));
+        Ok(())
+    }).unwrap();
 }

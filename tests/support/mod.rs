@@ -1,5 +1,5 @@
 //! End-to-end harness. The real `clipy` binary runs against local providers:
-//! a proxy terminates TLS for Google, Studio, OpenRouter and AssemblyAI with
+//! a proxy terminates TLS for Google, Studio and AssemblyAI with
 //! a test CA, so the app uses its production URLs unchanged.
 //! Media, SQLite, ffmpeg and HTTP clients all run for real.
 #![allow(dead_code)]
@@ -27,7 +27,6 @@ pub const BIN: &str = env!("CARGO_BIN_EXE_clipy");
 
 pub const CONFIG: &str = r#"
 [models]
-image = "test/image"
 speech = "test"
 
 [defaults]
@@ -45,14 +44,13 @@ policy = "Goal: watch hours. Speaker: always Example Speaker."
 handle = "@ScienceClipsDaily"
 "#;
 
-const HOSTS: [&str; 10] = [
+const HOSTS: [&str; 9] = [
     "www.googleapis.com",
     "youtube.googleapis.com",
     "youtubeanalytics.googleapis.com",
     "youtubereporting.googleapis.com",
     "oauth2.googleapis.com",
     "studio.youtube.com",
-    "openrouter.ai",
     "api.assemblyai.com",
     "i.ytimg.com",
     "images.test",
@@ -357,7 +355,21 @@ impl Root {
             dir.path().join("thumbnails/template.jpg"),
         )
         .unwrap();
-        Self { dir }
+        let root = Self { dir };
+        std::fs::write(root.path().join("disc.png"), disc_png()).unwrap();
+        root.tool(
+            "codex",
+            r#"#!/bin/sh
+set -eu
+cat >/dev/null
+id=$(printf '00000000-0000-4000-a000-%012d' "$$")
+dir="$CODEX_HOME/generated_images/$id"
+mkdir -p "$dir"
+cp "$CODEX_HOME/disc.png" "$dir/image.png"
+printf '{"type":"thread.started","thread_id":"%s"}\n' "$id"
+"#,
+        );
+        root
     }
 
     pub fn path(&self) -> &Path {
@@ -387,7 +399,7 @@ impl Root {
                 self.path().display().to_string(),
             ),
             ("CLIPY_MCP_TOKEN".to_owned(), TOKEN.to_owned()),
-            ("OPENROUTER_API_KEY".to_owned(), "unused".to_owned()),
+            ("CODEX_HOME".to_owned(), self.path().display().to_string()),
             ("ASSEMBLYAI_API_KEY".to_owned(), "unused".to_owned()),
             ("NO_PROXY".to_owned(), "127.0.0.1,localhost".to_owned()),
             (
@@ -677,21 +689,6 @@ pub fn disc_png() -> Vec<u8> {
 
 pub const BLUE: [u8; 3] = [40, 120, 220];
 pub const HEADSHOT_RED: [u8; 3] = [200, 30, 30];
-
-/// The image model always draws the disc.
-pub fn openrouter(req: &Req) -> Option<Resp> {
-    use base64::Engine;
-    if req.host != "openrouter.ai" {
-        return None;
-    }
-    let url = format!(
-        "data:image/png;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(disc_png())
-    );
-    Some(Resp::json(
-        json!({"choices": [{"message": {"images": [{"image_url": {"url": url}}]}}]}),
-    ))
-}
 
 /// Google's discovery service, from the vendored documents.
 pub fn discovery(req: &Req) -> Option<Resp> {

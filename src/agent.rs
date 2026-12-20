@@ -1,16 +1,15 @@
-//! The daily unattended runs: for each channel, one Claude Code session
+//! The daily unattended runs: for each channel, one Codex session
 //! driving that channel's MCP endpoint; then an observer session that reads
 //! them all and writes the owner's actions, sent over Matrix as one message
 //! under the stats header from the server. The channels' sessions run side
 //! by side; one failing does not stop the rest.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
-use serde_json::{Value, json};
+use anyhow::{Context, Result};
+use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 struct Settings {
@@ -28,11 +27,6 @@ struct Settings {
 impl Settings {
     fn from_env(home: &Path) -> Result<Self> {
         let env = |key: &str| std::env::var(key).ok().filter(|v| !v.is_empty());
-        if env("CLAUDE_CODE_OAUTH_TOKEN").is_none() {
-            bail!(
-                "No Claude login: set CLAUDE_CODE_OAUTH_TOKEN to a token from `claude setup-token`."
-            );
-        }
         Ok(Self {
             server: env("CLIPY_SERVER").unwrap_or_else(|| "http://127.0.0.1:8000".into()),
             token: env("CLIPY_MCP_TOKEN").context("CLIPY_MCP_TOKEN is not set")?,
@@ -42,8 +36,8 @@ impl Settings {
             config: crate::config::Config::load(
                 &env("CLIPY_CONFIG").map_or_else(|| home.join("config.toml"), PathBuf::from),
             )?,
-            model: env("CLAUDE_MODEL").unwrap_or_else(|| "opus".into()),
-            effort: env("CLAUDE_EFFORT"),
+            model: model(),
+            effort: env("CLIPY_EFFORT"),
             retry: Duration::from_secs(
                 env("CLIPY_QUOTA_RETRY_SECONDS")
                     .and_then(|s| s.parse().ok())
@@ -54,68 +48,58 @@ impl Settings {
     }
 }
 
-/// What one Claude Code session did.
+/// What one Codex session did.
 #[derive(Default)]
 struct Run {
     log: Vec<String>,
     used_tools: bool,
     clipy_calls: usize,
-    result: Option<Value>,
+    message: String,
+    error: Option<String>,
+    usage: Option<Value>,
     seconds: u64,
 }
 
 impl Run {
+    fn complete(&self) -> bool {
+        self.usage.is_some() && self.error.is_none() && !self.message.trim().is_empty()
+    }
     fn succeeded(&self) -> bool {
-        self.clipy_calls > 0 && self.result.as_ref().is_some_and(|r| r["is_error"] != true)
+        self.clipy_calls > 0 && self.complete()
     }
 
-    /// Only a usage limit hit before any tool ran is retried; a retry must
-    /// never repeat side effects.
     fn retryable(&self) -> bool {
-        if self.used_tools {
-            return false;
-        }
-        let Some(result) = &self.result else {
-            return false;
-        };
-        let text = format!(
-            "{} {}",
-            result["result"].as_str().unwrap_or_default(),
-            result["subtype"]
-        )
-        .to_lowercase();
-        result["is_error"] == true
-            && (result["api_error_status"] == 429
-                || text.contains("usage limit")
-                || text.contains("hit your limit"))
+        !self.used_tools
+            && self.error.as_ref().is_some_and(|message| {
+                let text = message.to_lowercase();
+                text.contains("usage limit")
+                    || text.contains("429")
+                    || text.contains("hit your limit")
+            })
     }
 
     fn final_message(&self) -> String {
-        match &self.result {
-            Some(result) if result["is_error"] != true => {
-                result["result"].as_str().unwrap_or_default().to_owned()
-            }
-            Some(result) => format!(
+        if self.complete() {
+            self.message.clone()
+        } else {
+            format!(
                 "Run failed: {}",
-                result["result"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(result["subtype"].as_str().unwrap_or("error"))
-            ),
-            None => "Run failed: Claude produced no final message.".into(),
+                self.error
+                    .as_deref()
+                    .unwrap_or("Codex produced no final message.")
+            )
         }
     }
 
     fn footer(&self, with_calls: bool) -> String {
-        let usage = self
-            .result
-            .as_ref()
-            .map(|r| r["usage"].clone())
-            .unwrap_or_default();
-        let count = |key: &str| usage[key].as_i64().unwrap_or(0);
-        let input = count("input_tokens")
-            + count("cache_creation_input_tokens")
-            + count("cache_read_input_tokens");
+        let count = |key: &str| {
+            self.usage
+                .as_ref()
+                .and_then(|u| u[key].as_i64())
+                .unwrap_or(0)
+        };
+        // Codex counts cached tokens in input_tokens.
+        let input = count("input_tokens");
         let (minutes, seconds) = (self.seconds / 60, self.seconds % 60);
         let duration = if minutes > 0 {
             format!("{minutes}m {seconds:02}s")
@@ -135,7 +119,59 @@ impl Run {
     }
 }
 
-/// One headless Claude Code session with a single MCP server named clipy.
+pub(crate) fn model() -> String {
+    std::env::var("CLIPY_MODEL")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "gpt-6.3-astra".into())
+}
+
+/// The only writable capabilities are the tools explicitly supplied for this run.
+pub(crate) fn codex(work: &Path, model: &str) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new("codex");
+    command
+        .current_dir(work)
+        .args([
+            "exec",
+            "--json",
+            "--ephemeral",
+            "--skip-git-repo-check",
+            "--ignore-user-config",
+            "--sandbox",
+            "read-only",
+            "--disable",
+            "shell_tool",
+            "--disable",
+            "unified_exec",
+            "--disable",
+            "multi_agent",
+            "--model",
+            model,
+            "-c",
+            "forced_login_method=\"chatgpt\"",
+        ])
+        .env_clear();
+    for key in [
+        "HOME",
+        "PATH",
+        "CODEX_HOME",
+        "TMPDIR",
+        "SSL_CERT_FILE",
+        "NIX_SSL_CERT_FILE",
+        "LANG",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true);
+    command
+}
+
+/// One headless Codex session with a single MCP server named clipy.
 /// Its console lines carry `name`, since channels run side by side.
 async fn session(
     settings: &Settings,
@@ -145,53 +181,40 @@ async fn session(
     prompt: &str,
 ) -> Result<Run> {
     tokio::fs::create_dir_all(work).await?;
-    let config = work.join("mcp.json");
-    let servers = json!({"mcpServers": {"clipy": {
-        "type": "http",
-        "url": format!("{}{endpoint}", settings.server),
-        "headers": {"Authorization": format!("Bearer {}", settings.token)},
-    }}});
-    crate::app::write_atomic(&config, servers.to_string().as_bytes(), Some(0o600))?;
-    let mut command = tokio::process::Command::new(
-        std::env::var("CLAUDE_BIN").unwrap_or_else(|_| "claude".into()),
-    );
+    let mut command = codex(work, &settings.model);
+    let url = serde_json::to_string(&format!("{}{endpoint}", settings.server))?;
     command
         .args([
-            "-p",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--no-session-persistence",
+            "--disable",
+            "image_generation",
+            "-c",
+            &format!("mcp_servers.clipy.url={url}"),
+            "-c",
+            "mcp_servers.clipy.bearer_token_env_var=\"CLIPY_MCP_TOKEN\"",
+            "-c",
+            "mcp_servers.clipy.required=true",
+            "-c",
+            "mcp_servers.clipy.tool_timeout_sec=1024",
+            "-c",
+            "tool_output_token_limit=65536",
+            "-c",
+            "web_search=\"live\"",
         ])
-        .args([
-            "--dangerously-skip-permissions",
-            "--strict-mcp-config",
-            "--mcp-config",
-        ])
-        .arg(&config)
-        .args(["--model", &settings.model]);
+        .env("CLIPY_MCP_TOKEN", &settings.token);
     if let Some(effort) = &settings.effort {
-        command.args(["--effort", effort]);
+        command.args([
+            "-c",
+            &format!("model_reasoning_effort={}", serde_json::to_string(effort)?),
+        ]);
     }
-    let mut child = command
-        .current_dir(work)
-        .env("MCP_TOOL_TIMEOUT", "900000")
-        // wait_for_job is silent for up to 14 minutes while it waits server-side.
-        .env("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT", "900000")
-        .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .kill_on_drop(true)
-        .spawn()
-        .context("could not start claude")?;
+    let mut child = command.arg("-").spawn().context("could not start codex")?;
     let mut stdin = child.stdin.take().context("stdin")?;
     stdin.write_all(prompt.as_bytes()).await?;
     drop(stdin);
     let mut events = tokio::fs::File::create(work.join("events.jsonl")).await?;
     let mut lines = BufReader::new(child.stdout.take().context("stdout")?).lines();
     let mut run = Run::default();
-    let mut tools: HashMap<String, String> = HashMap::new();
+
     let say = |run: &mut Run, line: String| {
         println!("[{name}] {line}");
         run.log.push(line);
@@ -202,84 +225,55 @@ async fn session(
             say(&mut run, line);
             continue;
         };
-        let blocks = event["message"]["content"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
+        let item = &event["item"];
         match event["type"].as_str() {
-            Some("assistant") => {
-                for block in blocks {
-                    match block["type"].as_str() {
-                        Some("text") => say(
-                            &mut run,
-                            format!("claude: {}", block["text"].as_str().unwrap_or_default()),
-                        ),
-                        Some("tool_use") => {
-                            run.used_tools = true;
-                            let name = block["name"].as_str().unwrap_or_default().to_owned();
-                            tools.insert(block["id"].as_str().unwrap_or_default().to_owned(), name);
-                        }
-                        _ => {}
+            Some("item.started" | "item.completed") => {
+                match item["type"].as_str() {
+                    Some("agent_message") if event["type"] == "item.completed" => {
+                        run.message = item["text"].as_str().unwrap_or_default().to_owned();
                     }
+                    Some("agent_message" | "reasoning") => (),
+                    _ => run.used_tools = true,
                 }
-            }
-            Some("user") => {
-                for block in blocks.iter().filter(|b| b["type"] == "tool_result") {
-                    let name = tools
-                        .get(block["tool_use_id"].as_str().unwrap_or_default())
-                        .cloned()
-                        .unwrap_or_default();
-                    let Some(tool) = name.strip_prefix("mcp__clipy__") else {
-                        continue;
-                    };
-                    let failed = block["is_error"] == true;
-                    if !failed {
-                        run.clipy_calls += 1;
-                    }
-                    let detail = if failed {
-                        format!(" {}", content_text(&block["content"]))
-                    } else {
-                        String::new()
-                    };
+                if event["type"] == "item.completed"
+                    && item["type"] == "mcp_tool_call"
+                    && item["server"] == "clipy"
+                {
+                    let tool = item["tool"].as_str().unwrap_or_default();
+                    let ok = item["status"] == "completed"
+                        && item["error"].is_null()
+                        && item["result"]["isError"] != true
+                        && item["result"]["is_error"] != true;
+                    run.clipy_calls += usize::from(ok);
                     say(
                         &mut run,
                         format!(
-                            "mcp: clipy/{tool} ({}){detail}",
-                            if failed { "failed" } else { "completed" }
+                            "mcp: clipy/{tool} ({})",
+                            if ok { "completed" } else { "failed" }
                         ),
                     );
                 }
             }
-            Some("result") => {
-                if event["is_error"] == true {
-                    say(
-                        &mut run,
-                        format!("error: {}", event["result"].as_str().unwrap_or_default()),
-                    );
-                }
-                run.result = Some(event);
+            Some("turn.completed") => {
+                run.usage = Some(event["usage"].clone());
+                run.error = None;
+            }
+            Some("turn.failed" | "error") => {
+                let message = event["error"]["message"]
+                    .as_str()
+                    .or_else(|| event["message"].as_str())
+                    .unwrap_or("Codex failed");
+                run.error = Some(message.into());
+                say(&mut run, format!("error: {message}"));
             }
             _ => {}
         }
     }
     let status = child.wait().await?;
-    if !status.success() && run.result.is_none() {
-        say(&mut run, format!("claude exited with {status}"));
+    if !status.success() && run.error.is_none() {
+        run.error = Some(format!("codex exited with {status}"));
     }
     Ok(run)
-}
-
-fn content_text(content: &Value) -> String {
-    let text = match content {
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items
-            .iter()
-            .filter_map(|i| i["text"].as_str())
-            .collect::<Vec<_>>()
-            .join(" "),
-        other => other.to_string(),
-    };
-    crate::app::tail(&text, 300).to_owned()
 }
 
 async fn run_channel(settings: &Settings, channel: &str) -> Result<Run> {
@@ -309,7 +303,7 @@ async fn run_channel(settings: &Settings, channel: &str) -> Result<Run> {
             return Ok(run);
         }
         println!(
-            "[{channel}] Claude usage limit before any tools ran; retrying in {} minutes (attempt {}/3).",
+            "[{channel}] Codex usage limit before any tools ran; retrying in {} minutes (attempt {}/3).",
             settings.retry.as_secs() / 60,
             attempt + 1
         );
@@ -381,13 +375,10 @@ pub async fn run(home: &Path, channels: &[String]) -> Result<bool> {
         ..Default::default()
     });
     observer.seconds = started.elapsed().as_secs();
-    let actions = match &observer.result {
-        Some(result)
-            if result["is_error"] != true && !observer.final_message().trim().is_empty() =>
-        {
-            observer.final_message()
-        }
-        _ => "Owner actions: could not be checked automatically (report generation failed).".into(),
+    let actions = if observer.complete() {
+        observer.final_message()
+    } else {
+        "Owner actions: could not be checked automatically (report generation failed).".into()
     };
     let mut report = format!("{stats}\n\n---\n\n{actions}\n\n---\n");
     for (channel, run) in &runs {

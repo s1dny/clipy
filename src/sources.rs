@@ -20,8 +20,31 @@ const VIDEO_FORMAT: &str = "bv*[vcodec^=avc1][height<=1080]/bv*[height<=1080]/bv
 const ATTEMPTS: u64 = 4;
 
 async fn yt_dlp(args: &[&str]) -> Result<Vec<u8>> {
-    let output = Command::new("yt-dlp")
+    let mut command = Command::new("yt-dlp");
+    if let Ok(proxy) = std::env::var("CLIPY_YOUTUBE_PROXY") {
+        command.args(["--proxy", &proxy]);
+    }
+    // Keep the anonymous jar open until yt-dlp finishes. Its updates never
+    // touch Studio's real session. Only the YouTube domain is needed.
+    #[cfg(target_os = "linux")]
+    let _jar = if let Some(path) = std::env::var_os("CLIPY_YOUTUBE_SESSION") {
+        use std::os::fd::AsRawFd;
+        let cookies = serde_json::from_slice(&tokio::fs::read(path).await?)?;
+        let mut jar = tempfile::tempfile()?;
+        youtube_jar(&mut jar, cookies)?;
+        command.args([
+            "--cookies",
+            &format!("/proc/{}/fd/{}", std::process::id(), jar.as_raw_fd()),
+        ]);
+        Some(jar)
+    } else {
+        None
+    };
+    let output = command
         .args(["--no-warnings", "--no-progress"])
+        .env_remove("CLIPY_MCP_TOKEN")
+        .env_remove("MATRIX_ACCESS_TOKEN")
+        .env_remove("ASSEMBLYAI_API_KEY")
         .args(args)
         .stdin(std::process::Stdio::null())
         .output()
@@ -444,4 +467,43 @@ pub async fn sample(app: &App, url: &str, start_seconds: f64, end_seconds: f64) 
         })).collect::<Vec<_>>(),
         "transcript": lines.join("\n"),
     }))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn youtube_jar(out: &mut impl std::io::Write, cookies: Vec<crate::studio::Cookie>) -> Result<()> {
+    writeln!(out, "# Netscape HTTP Cookie File")?;
+    for c in cookies.into_iter().filter(|c| c.domain == ".youtube.com") {
+        anyhow::ensure!(
+            [&c.name, &c.value, &c.path]
+                .iter()
+                .all(|s| !s.contains(['\t', '\r', '\n'])),
+            "Malformed YouTube session"
+        );
+        let secure = if c.secure { "TRUE" } else { "FALSE" };
+        writeln!(
+            out,
+            ".youtube.com\tTRUE\t{}\t{secure}\t{}\t{}\t{}",
+            c.path,
+            c.expires.max(0.) as i64,
+            c.name,
+            c.value
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn download_session_excludes_other_domains() {
+    let cookies = serde_json::from_value(json!([
+        {"name":"SID","domain":".youtube.com","path":"/","secure":true,"value":"example"},
+        {"name":"SID","domain":".google.com","path":"/","value":"private"}
+    ]))
+    .unwrap();
+    let mut bytes = Vec::new();
+    youtube_jar(&mut bytes, cookies).unwrap();
+    assert_eq!(
+        String::from_utf8(bytes).unwrap(),
+        "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\texample\n"
+    );
 }

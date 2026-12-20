@@ -28,8 +28,6 @@
       pkgs = import nixpkgs {
         inherit system;
         overlays = [ rust-overlay.overlays.default forge.overlays.toolchain ];
-        # Claude Code, which the agent runs.
-        config.allowUnfree = true;
       };
       inherit (pkgs) lib;
       craneLib = (crane.mkLib pkgs).overrideToolchain (p: p.forgeToolchain (p.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml));
@@ -54,12 +52,12 @@
         ];
         CARGO_BUILD_RUSTFLAGS = "-C target-cpu=x86-64-v3";
       };
-      # What clipy runs: ffmpeg, yt-dlp (with Deno for YouTube's challenges) and Claude Code.
+      # What clipy runs: ffmpeg, yt-dlp (with Deno for YouTube's challenges) and Codex.
       tools = with pkgs; [
         ffmpeg-headless
         yt-dlp
         deno
-        claude-code
+        codex
         curl
         jq
       ];

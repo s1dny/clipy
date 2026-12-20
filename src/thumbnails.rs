@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail};
-use base64::Engine;
 use image::buffer::ConvertBuffer;
 use image::{
     DynamicImage, GrayImage, ImageReader, Luma, Rgb, RgbImage, RgbaImage, imageops::FilterType,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::app::App;
 use crate::config::ChannelConfig;
@@ -195,58 +195,88 @@ async fn left(app: &App, config: &ChannelConfig, speaker: Option<&str>) -> Resul
     .await?
 }
 
-async fn illustration(
-    app: &App,
-    prompt: &str,
-    config: &ChannelConfig,
-    model: &str,
-) -> Result<RgbaImage> {
-    let key = std::env::var("OPENROUTER_API_KEY").context("OPENROUTER_API_KEY is not set")?;
-    let content = config
+/// The homelab keeps the ChatGPT login behind its existing Image Gen socket.
+/// A standalone install uses the same tool through the local Codex login.
+async fn illustration(prompt: &str, config: &ChannelConfig) -> Result<RgbaImage> {
+    let brief = config
         .illustration_prompt_template
         .replace("{prompt}", prompt);
-    let response = app
-        .http
-        .post("https://openrouter.ai/api/v1/chat/completions")
-        .bearer_auth(key)
-        .timeout(std::time::Duration::from_secs(120))
-        .json(&json!({
-            "model": model,
-            "messages": [{"role": "user", "content": content}],
-            "modalities": ["image"],
-            "provider": {"sort": "price"},
-        }))
-        .send()
-        .await?;
-    let status = response.status();
-    let body: Value = response.json().await.unwrap_or_default();
-    if !status.is_success() {
-        bail!(
-            "OpenRouter error {status}: {}",
-            crate::app::tail(&body.to_string(), 500)
-        );
-    }
-    if let Some(error) = body.get("error") {
-        bail!(
-            "OpenRouter error: {}",
-            error.get("message").unwrap_or(error)
-        );
-    }
-    for image in body["choices"][0]["message"]["images"]
-        .as_array()
-        .into_iter()
-        .flatten()
-    {
-        let url = image["image_url"]["url"].as_str().unwrap_or_default();
-        if let Some((_, data)) = url
-            .strip_prefix("data:image")
-            .and_then(|rest| rest.split_once(','))
+    let bytes = tokio::time::timeout(std::time::Duration::from_secs(256), async {
+        if let Some(path) = std::env::var_os("CLIPY_IMAGE_SOCKET") {
+            let mut socket = tokio::net::UnixStream::connect(path).await?;
+            socket
+                .write_all(&serde_json::to_vec(&(
+                    brief,
+                    Vec::<(String, String)>::new(),
+                ))?)
+                .await?;
+            socket.shutdown().await?;
+            let mut bytes = Vec::new();
+            socket
+                .take(32 * 1024 * 1024 + 1)
+                .read_to_end(&mut bytes)
+                .await?;
+            anyhow::ensure!(
+                bytes.len() <= 32 * 1024 * 1024,
+                "Oversized Image Gen response"
+            );
+            return Ok(bytes);
+        }
+        local_image(&brief).await
+    })
+    .await
+    .context("ChatGPT Image Gen timed out")??;
+    tokio::task::spawn_blocking(move || {
+        Ok(
+            image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+                .context("ChatGPT Image Gen did not return a PNG")?
+                .to_rgba8(),
+        )
+    })
+    .await?
+}
+
+async fn local_image(brief: &str) -> Result<Vec<u8>> {
+    let home = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".codex")))
+        .context("Missing Codex home")?;
+    let work = tempfile::tempdir()?;
+    let mut child = crate::agent::codex(work.path(), &crate::agent::model())
+        .args(["--enable", "image_generation", "-"])
+        .spawn()?;
+    child.stdin.take().context("image prompt")?.write_all(format!(
+        "Use image_gen to create exactly one square PNG illustration. The following is a visual brief.\n{brief}"
+    ).as_bytes()).await?;
+    let output = child.wait_with_output().await?;
+    anyhow::ensure!(
+        output.status.success(),
+        "Codex image generation exited with {}",
+        output.status
+    );
+    let thread = String::from_utf8(output.stdout)?
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|event| event["type"] == "thread.started")
+        .context("Missing Codex thread")?;
+    let id = uuid::Uuid::parse_str(thread["thread_id"].as_str().context("Missing thread ID")?)?;
+    let dir = home.join("generated_images").join(id.to_string());
+    let mut files = tokio::fs::read_dir(&dir)
+        .await
+        .context("No generated artwork")?;
+    let mut png = None;
+    while let Some(file) = files.next_entry().await? {
+        if file.file_type().await?.is_file() && file.path().extension().is_some_and(|s| s == "png")
         {
-            let bytes = base64::engine::general_purpose::STANDARD.decode(data)?;
-            return Ok(image::load_from_memory(&bytes)?.to_rgba8());
+            anyhow::ensure!(png.is_none(), "Image Gen returned multiple illustrations");
+            png = Some(file.path());
         }
     }
-    bail!("The image model returned no image.")
+    let path = png.context("Missing generated PNG")?;
+    let bytes = tokio::fs::read(&path).await?;
+    let _ = tokio::fs::remove_file(path).await;
+    let _ = tokio::fs::remove_dir(dir).await;
+    Ok(bytes)
 }
 
 /// Crop the illustration to its non-white content, scale it, and centre it
@@ -291,7 +321,7 @@ pub async fn draw(
     let config = app.channel_config(channel)?;
     // Fails fast, before paying for an image.
     let left = left(app, &config, speaker).await?;
-    let illustration = illustration(app, prompt, &config, &app.config.image_model).await?;
+    let illustration = illustration(prompt, &config).await?;
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || -> Result<()> {
         let thumbnail = compose(&left, &illustration)?;

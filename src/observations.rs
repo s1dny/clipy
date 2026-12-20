@@ -225,3 +225,39 @@ pub fn start_sampler(app: Arc<App>) {
         }
     });
 }
+
+/// Keep the first reading at the requested age, even when revenue is still
+/// missing. Picking the first non-null revenue would silently age some videos.
+pub fn launches(c: &rusqlite::Connection, channel: &str, hours: u32) -> Result<Value> {
+    let mut q = c.prepare(
+        "WITH readings AS (
+            SELECT c.youtube_id, c.title, c.publish_at, c.duration_ms, c.source_id,
+                   r.observed_at, r.metrics, r.currency, r.approximate,
+                   (julianday(r.observed_at)-julianday(c.publish_at))*24 AS age,
+                   row_number() OVER (PARTITION BY c.youtube_id ORDER BY r.observed_at) AS seq
+            FROM clips c JOIN studio_video_readings r
+              ON r.channel=c.channel AND r.video_id=c.youtube_id
+            WHERE c.channel=?1 AND r.period='since_published'
+              AND julianday(r.observed_at)>=julianday(c.publish_at)+?2/24.0
+        )
+        SELECT json_object(
+            'video_id',youtube_id,'upload_title',title,'source_id',source_id,
+            'minutes',round(duration_ms/60000.0,2),'published',publish_at,
+            'observed',observed_at,'age_hours',round(age,2),'currency',currency,
+            'approximate',approximate,'metrics',json(metrics),
+            'rpm_usd',round(1000.0*json_extract(metrics,'$.revenue_usd')/
+                                     nullif(json_extract(metrics,'$.views'),0),3),
+            'changes', json((SELECT json_group_array(json_object(
+                'at',started_at,'method',method,'status',status,
+                'title',json_extract(parameters,'$.body.snippet.title')))
+                FROM api_writes WHERE channel=?1 AND started_at<=observed_at
+                AND method IN ('videos.update','thumbnails.set')
+                AND coalesce(json_extract(parameters,'$.body.id'),json_extract(parameters,'$.videoId'))=youtube_id))
+        ) FROM readings WHERE seq=1 ORDER BY julianday(publish_at) DESC"
+    )?;
+    let rows = q.query_map(params![channel, hours], |r| r.get::<_, String>(0))?;
+    let rows = rows
+        .map(|r| Ok(serde_json::from_str::<Value>(&r?)?))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(json!({"requested_age_hours":hours,"launches":rows}))
+}
